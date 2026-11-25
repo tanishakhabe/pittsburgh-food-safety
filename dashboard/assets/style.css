@@ -1,8 +1,45 @@
 :root {
   --surface: #fcfcfb; --page: #f9f9f7; --ink: #0b0b0b; --ink-2: #52514e; --muted: #898781;
   --grid: #e1e0d9; --axis: #c3c2b7; --ring: rgba(11,11,11,0.10); --accent: #2a78d6; --hl: #eb6834;
-  --above: #c23b3b; --below: #184f95;
+  --above: #c23b3b; --below: #184f95; --wash: #f0efec; --accent-wash: #e6effb; --above-wash: #fbeceb;
+  --hl-wash: #fdf0ea;
   --radius: 12px; --font: system-ui, -apple-system, "Segoe UI", sans-serif;
+  color-scheme: light;
+  /* Dash 4 component tokens -> project palette */
+  --Dash-Fill-Interactive-Strong: #2a78d6;
+  --Dash-Fill-Interactive-Weak: rgba(42,120,214,0.06);
+  --Dash-Fill-Inverse-Strong: var(--surface);
+  --Dash-Fill-Primary-Hover: rgba(11,11,11,0.04);
+  --Dash-Fill-Primary-Active: rgba(42,120,214,0.10);
+  --Dash-Fill-Disabled: rgba(11,11,11,0.06);
+  --Dash-Stroke-Strong: #c3c2b7;
+  --Dash-Stroke-Weak: #e1e0d9;
+  --Dash-Text-Primary: #0b0b0b;
+  --Dash-Text-Strong: #0b0b0b;
+  --Dash-Text-Weak: #52514e;
+  --Dash-Text-Disabled: #898781;
+  --Dash-Tooltip-Background-Color: var(--surface);
+  --Dash-Tooltip-Border-Color: var(--grid);
+}
+:root[data-theme="dark"] {
+  --surface: #1a1a19; --page: #0d0d0d; --ink: #f0efec; --ink-2: #c3c2b7; --muted: #898781;
+  --grid: #2c2c2a; --axis: #383835; --ring: rgba(255,255,255,0.10); --accent: #6da7ec; --hl: #d95926;
+  --above: #e66767; --below: #86b6ef; --wash: #262624; --accent-wash: #1d2a3c; --above-wash: #3a2222;
+  --hl-wash: #3a2a22;
+  color-scheme: dark;
+  --Dash-Fill-Interactive-Strong: #3987e5;
+  --Dash-Fill-Interactive-Weak: rgba(57,135,229,0.10);
+  --Dash-Fill-Primary-Hover: rgba(255,255,255,0.05);
+  --Dash-Fill-Primary-Active: rgba(57,135,229,0.18);
+  --Dash-Fill-Disabled: rgba(255,255,255,0.06);
+  --Dash-Stroke-Strong: #55554f;
+  --Dash-Stroke-Weak: #2c2c2a;
+  --Dash-Text-Primary: #f0efec;
+  --Dash-Text-Strong: #f0efec;
+  --Dash-Text-Weak: #c3c2b7;
+  --Dash-Text-Disabled: #898781;
+  --Dash-Shading-Weak: rgba(0,0,0,0.4);
+  --Dash-Shading-Strong: rgba(0,0,0,0.6);
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--page); color: var(--ink); font-family: var(--font); font-size: 14px; }
@@ -15,8 +52,8 @@ a { color: var(--accent); }
 .brand-sub { color: var(--muted); font-size: 12px; }
 .nav { display: flex; gap: 4px; flex-wrap: wrap; }
 .nav-link { padding: 7px 12px; border-radius: 8px; color: var(--ink-2); text-decoration: none; font-weight: 500; }
-.nav-link:hover { background: #f0efec; color: var(--ink); }
-.nav-link.active { background: #e6effb; color: #184f95; }
+.nav-link:hover { background: var(--wash); color: var(--ink); }
+.nav-link.active { background: var(--accent-wash); color: var(--accent); }
 .content { padding: 20px 28px 8px; max-width: 1560px; margin: 0 auto; }
 .footer { color: var(--muted); font-size: 12px; padding: 16px 28px 28px; max-width: 1560px; margin: 0 auto; }
 
@@ -52,10 +89,10 @@ p.section-sub { color: var(--muted); margin: 0 0 10px; font-size: 12.5px; line-h
 .profile-name { font-size: 20px; font-weight: 700; letter-spacing: -0.01em; }
 .profile-area { color: var(--muted); font-size: 12.5px; margin-bottom: 10px; }
 .chip { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; margin-right: 6px; border: 1px solid var(--ring); }
-.chip-above { color: var(--above); background: #fbeceb; }
-.chip-below { color: var(--below); background: #e6effb; }
-.chip-within { color: var(--ink-2); background: #f0efec; }
-.chip-none { color: var(--muted); background: #f0efec; }
+.chip-above { color: var(--above); background: var(--above-wash); }
+.chip-below { color: var(--below); background: var(--accent-wash); }
+.chip-within { color: var(--ink-2); background: var(--wash); }
+.chip-none { color: var(--muted); background: var(--wash); }
 .bignum { font-size: 34px; font-weight: 700; letter-spacing: -0.02em; }
 .bignum-unit { color: var(--ink-2); font-size: 13px; margin-left: 6px; }
 .compare-line { color: var(--ink-2); font-size: 13px; margin: 2px 0 12px; }
@@ -70,8 +107,25 @@ p.section-sub { color: var(--muted); margin: 0 0 10px; font-size: 12.5px; line-h
 .teaser .stat { font-size: 22px; font-weight: 650; }
 .notes li { margin-bottom: 6px; color: var(--ink-2); line-height: 1.45; }
 .btn { border: 1px solid var(--ring); background: var(--surface); border-radius: 8px; padding: 6px 12px; cursor: pointer; color: var(--ink); font: inherit; font-weight: 500; }
-.btn:hover { background: #f0efec; }
+.btn:hover { background: var(--wash); }
 details.howto summary { cursor: pointer; color: var(--accent); font-weight: 500; }
 details.howto p { color: var(--ink-2); line-height: 1.5; margin: 6px 0; }
 .dash-table-container .dash-spreadsheet-container .dash-spreadsheet-inner td,
 .dash-table-container .dash-spreadsheet-container .dash-spreadsheet-inner th { font-family: var(--font) !important; }
+
+/* DataTable: colors come from CSS so both themes work (inline styles set layout only) */
+.dash-table-container .dash-spreadsheet-container .dash-spreadsheet-inner td,
+.dash-table-container .dash-spreadsheet-container .dash-spreadsheet-inner th {
+  background-color: var(--surface) !important; color: var(--ink); border-bottom: 1px solid var(--grid) !important; }
+.dash-table-container .dash-spreadsheet-container .dash-spreadsheet-inner th { color: var(--ink-2); border-bottom: 1px solid var(--axis) !important; }
+.dash-table-container .dash-spreadsheet-container .dash-spreadsheet-inner tr:hover td { background-color: var(--wash) !important; }
+.dash-table-container .dash-spreadsheet-container .dash-spreadsheet-inner td.focused { background-color: var(--hl-wash) !important; }
+.dash-table-container .previous-next-container, .dash-table-container .page-number { color: var(--ink-2); }
+.dash-table-container .previous-next-container button { color: var(--ink-2); background: transparent; }
+
+.theme-toggle { margin-left: 8px; width: 34px; height: 34px; padding: 0; display: inline-flex; align-items: center; justify-content: center; font-size: 16px; }
+.play-btn { min-width: 92px; }
+.cluster-note { font-size: 13px; color: var(--ink-2); line-height: 1.5; margin: 4px 0 8px; }
+.cluster-note b { color: var(--ink); }
+.legend-swatches { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12px; color: var(--ink-2); margin-top: 6px; }
+.legend-swatches span.sw { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 5px; vertical-align: -2px; border: 1px solid var(--ring); }

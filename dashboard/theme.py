@@ -61,3 +61,44 @@ pio.templates.default = "pgh"
 
 GRAPH_CONFIG = {"displaylogo": False, "modeBarButtonsToRemove": ["lasso2d", "select2d", "autoScale2d"],
                 "toImageButtonOptions": {"scale": 2}}
+
+
+# ---------------------------------------------------------------------------
+# Dark mode: a "selected" dark palette (reference palette dark column), applied by
+# remapping every light-mode color in a finished figure in one pass. Chart code is
+# written once against the light constants above; call themed(fig, dark) on output.
+# ---------------------------------------------------------------------------
+import re  # noqa: E402
+
+LIGHT_TO_DARK = {
+    SURFACE: "#1a1a19", PAGE: "#0d0d0d", INK: "#f0efec", INK_2: "#c3c2b7", GRID: "#2c2c2a", AXIS: "#383835",
+    NO_DATA: "#4a4a46", DIV_NEUTRAL: "#2e2e2c", WITHIN: "#6d6c66", ABOVE: "#e66767",
+    # categorical slots -> dark steps
+    "#2a78d6": "#3987e5", "#eb6834": "#d95926", "#1baf7a": "#199e70", "#eda100": "#c98500",
+    "#e87ba4": "#d55181", "#008300": "#0ca30c", "#6250d6": "#9085e9", "#e34948": "#e66767",
+    # sequential blue reversed so "more" always contrasts with the surface
+    **{BLUE[k]: BLUE[800 - k] for k in BLUE if k not in (400, 450)},
+    "#3987e5": "#2a78d6",
+    # diverging red arm, highlight fill and map basemap
+    "#ee8f8b": "#a8423f", "#fde3d6": "#5a2a14", "#8f3410": "#f6b08f", "#b42f2f": "#f08a87", "#fdf0ea": "#3a2a22", "#e6effb": "#1d2a3c",
+    "rgba(252,252,251,0.9)": "rgba(26,26,25,0.9)", "carto-positron": "carto-darkmatter",
+}
+_DARK_RE = re.compile("|".join(re.escape(k) for k in sorted(LIGHT_TO_DARK, key=len, reverse=True)), re.IGNORECASE)
+_DARK_LOOKUP = {k.lower(): v for k, v in LIGHT_TO_DARK.items()}
+
+
+def is_dark(theme_value) -> bool:
+    return theme_value == "dark"
+
+
+def themed(fig: go.Figure, dark) -> go.Figure:
+    """Return the figure unchanged in light mode, or with every palette color swapped for its dark step."""
+    if not is_dark(dark):
+        return fig
+    js = _DARK_RE.sub(lambda m: _DARK_LOOKUP[m.group(0).lower()], fig.to_json())
+    return pio.from_json(js)
+
+
+def c(color: str, dark) -> str:
+    """Single color lookup for non-figure styling (e.g. DataTable conditional styles)."""
+    return LIGHT_TO_DARK.get(color, color) if is_dark(dark) else color

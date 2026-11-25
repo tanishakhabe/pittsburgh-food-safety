@@ -111,6 +111,26 @@ def main():
                    ST_AsGeoJSON(ST_SimplifyPreserveTopology(ST_Union(ST_Buffer(n.geom, 0.00002)), {SIMPLIFY_TOLERANCE}), 5)
             FROM staging.neighborhoods n JOIN serving.dim_neighborhood d USING (neighborhood_id)
             GROUP BY d.area_group ORDER BY 1""", ASSETS_DIR / "areas.geojson")
+        # Contiguity (queen-style, ~20 m tolerance for digitizing gaps) for Moran's I / LISA
+        cur.execute("""
+            SELECT a.neighborhood_id, array_agg(b.neighborhood_id ORDER BY b.neighborhood_id)
+            FROM staging.neighborhoods a
+            JOIN staging.neighborhoods b
+              ON a.neighborhood_id <> b.neighborhood_id AND ST_DWithin(a.geom, b.geom, 0.0002)
+            GROUP BY 1""")
+        hood_adj = {str(k): v for k, v in cur.fetchall()}
+        cur.execute("""
+            WITH areas AS (
+                SELECT d.area_group, ST_Union(n.geom) AS geom
+                FROM staging.neighborhoods n JOIN serving.dim_neighborhood d USING (neighborhood_id)
+                GROUP BY 1)
+            SELECT a.area_group, array_agg(b.area_group ORDER BY b.area_group)
+            FROM areas a JOIN areas b ON a.area_group <> b.area_group AND ST_DWithin(a.geom, b.geom, 0.0002)
+            GROUP BY 1""")
+        area_adj = dict(cur.fetchall())
+        out = ASSETS_DIR / "adjacency.json"
+        out.write_text(json.dumps({"neighborhood": hood_adj, "area": area_adj}), encoding="utf-8")
+        print(f"  {out.relative_to(ROOT)}  {len(hood_adj)} neighborhoods, {len(area_adj)} areas with neighbors")
     pg.close()
     print(f"Done in {time.time() - t0:.0f}s")
 

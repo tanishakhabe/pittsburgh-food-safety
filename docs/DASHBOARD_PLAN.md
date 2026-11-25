@@ -1,14 +1,23 @@
 # Dashboard Plan: Foundation (Q1–Q3) and the Q3 Neighborhood Explorer
 
-Status: **P0 foundation + Q3 core/analysis built** on branch `dashboard-foundation` (serving layer, Dash shell,
-Overview, Q3 explorer, Q1/Q2 starter pages). Still to do for Q3: Moran's I / LISA hot spots, year animation,
-facility-point coloring, dark mode. Owners for Q3: Luke and Ryan.
+Status: **P0 foundation + Q3 complete** on branch `dashboard-foundation`: serving layer, Dash shell with
+light/dark theme, Overview, the full Q3 explorer (rate / high-severity / violation-type / hot-spot map modes,
+search, profile, compare, funnel, ranking, LQ heatmap, Moran's I by violation type, year playback, facility
+points colored by rate), and Q1/Q2 starter pages. Owners for Q3: Luke and Ryan.
 
 Implementation notes that differ from the draft below:
 - Funnel limits and CIs use the **per-inspection dispersion index** (variance ÷ mean of violations per inspection,
   ≈3.3 for routine inspections) instead of plain Poisson. Plain Poisson flagged 54 of 75 neighborhoods; Spiegelhalter's
   between-unit φ (≈23) hid real differences. The dispersion index is the defensible middle: 37 of 75 flagged.
 - Smoothing, LQ and z-scores are computed in the app from small serving marts, so they follow every filter.
+- Moran's I / LISA are implemented directly in numpy (`dashboard/data.py`) with 999-permutation inference
+  instead of PySAL, to avoid the geopandas dependency. Contiguity comes from PostGIS (`ST_DWithin` 0.0002°,
+  exported to `dashboard/assets/adjacency.json` by the serving build).
+- First findings (routine inspections, 2014–2025): overall rates do **not** cluster city-wide (I = 0.10, p = 0.14),
+  but there is a local hot spot around Oakland, Squirrel Hill and Lower Lawrenceville, and 13 of 33 violation
+  types cluster significantly (strongest: demonstration of knowledge, cooling food, cold holding temperatures).
+- Dark mode remaps every light palette color in finished figures (`theme.themed`); pages build figures in
+  callbacks with `Input("theme", "data")`.
 
 ---
 

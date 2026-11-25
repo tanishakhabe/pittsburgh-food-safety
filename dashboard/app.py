@@ -10,7 +10,7 @@ import logging
 import os
 
 import dash
-from dash import ALL, Dash, Input, Output, dcc, html
+from dash import ALL, Dash, Input, Output, State, dcc, html
 
 from dashboard import theme  # noqa: F401  (registers the Plotly template)
 
@@ -34,8 +34,14 @@ app.layout = html.Div(className="shell", children=[
             html.Span("Pittsburgh Food Safety", className="brand-title"),
             html.Span("Allegheny County inspections 2014–2025 · Group 7", className="brand-sub"),
         ]),
-        html.Nav(className="nav", children=[dcc.Link(label, href=href, className="nav-link", id={"type": "nav", "href": href}) for label, href in NAV]),
+        html.Nav(className="nav", children=[
+            *[dcc.Link(label, href=href, className="nav-link", id={"type": "nav", "href": href}) for label, href in NAV],
+            html.Button("◐", id="theme-toggle", className="btn theme-toggle", n_clicks=0,
+                        title="Switch light / dark theme", **{"aria-label": "Switch light or dark theme"}),
+        ]),
     ]),
+    # "light" | "dark"; persisted per browser. Figure callbacks take Input("theme", "data").
+    dcc.Store(id="theme", storage_type="local"),
     html.Main(className="content", children=[dash.page_container]),
     html.Footer(className="footer", children=[
         "Data: Allegheny County Health Department & City of Pittsburgh via WPRDC. ",
@@ -46,6 +52,25 @@ app.layout = html.Div(className="shell", children=[
 @app.callback(Output({"type": "nav", "href": ALL}, "className"), Input("url", "pathname"))
 def _active_nav(path):
     return ["nav-link active" if href == (path or "/") else "nav-link" for _, href in NAV]
+
+
+# Theme: first visit follows the OS setting, the toggle flips and remembers it.
+app.clientside_callback(
+    """
+    function(n, current) {
+        const trig = (dash_clientside.callback_context.triggered[0] || {}).prop_id || "";
+        let t = current;
+        if (trig.startsWith("theme-toggle") && n) {
+            t = current === "dark" ? "light" : "dark";
+        } else if (!t) {
+            t = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+        }
+        document.documentElement.dataset.theme = t;
+        return t;
+    }
+    """,
+    Output("theme", "data"), Input("theme-toggle", "n_clicks"), State("theme", "data"),
+)
 
 
 if __name__ == "__main__":

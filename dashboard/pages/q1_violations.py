@@ -6,7 +6,7 @@ once the marts have year / purpose / facility-group grain.
 """
 import dash
 import plotly.graph_objects as go
-from dash import dcc, html
+from dash import Input, Output, callback, dcc, html
 
 from dashboard import data, theme
 from dashboard.components import section
@@ -15,12 +15,7 @@ from dashboard.db import DataUnavailable
 dash.register_page(__name__, path="/q1", name="Q1 · Violations", title="Q1 · Violations · Pittsburgh Food Safety")
 
 
-def layout(**_):
-    try:
-        d = data.q1_category_summary()
-    except DataUnavailable as e:
-        return html.Div(str(e), className="card empty")
-
+def _figures(d):
     top = d.nlargest(15, "violations").iloc[::-1]
     fig = go.Figure()
     for sev in theme.SEVERITIES:
@@ -39,7 +34,10 @@ def layout(**_):
     ))
     fig2.update_layout(height=520, xaxis=dict(title="% of cited facilities cited again", ticksuffix="%"),
                        yaxis_showgrid=False)
+    return fig, fig2
 
+
+def layout(**_):
     return html.Div([
         html.H1("What are the most common and most recurring violations?", className="page-title"),
         html.P("Starter page for the Q1 team. Permit-status and nonprofit (fee-exempt proxy) analyses still to come.",
@@ -47,10 +45,20 @@ def layout(**_):
         html.Div(className="grid grid-2", children=[
             html.Div(className="card", children=[
                 section("Most common violation types", "Top 15, stacked by severity"),
-                dcc.Graph(figure=fig, config=theme.GRAPH_CONFIG)]),
+                dcc.Graph(id="q1-common", config=theme.GRAPH_CONFIG)]),
             html.Div(className="card", children=[
                 section("Which violations recur at the same facility?",
                         "Of facilities ever cited for the type, the share cited at two or more inspections"),
-                dcc.Graph(figure=fig2, config=theme.GRAPH_CONFIG)]),
+                dcc.Graph(id="q1-recur", config=theme.GRAPH_CONFIG)]),
         ]),
     ])
+
+
+# Figures are built in a callback (not in layout) so they follow the light/dark theme.
+@callback(Output("q1-common", "figure"), Output("q1-recur", "figure"), Input("theme", "data"))
+def _render(dark):
+    try:
+        fig, fig2 = _figures(data.q1_category_summary())
+    except DataUnavailable as e:
+        fig = fig2 = go.Figure(layout=dict(title=str(e)))
+    return theme.themed(fig, dark), theme.themed(fig2, dark)

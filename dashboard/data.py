@@ -249,3 +249,116 @@ def unit_facilities(level: str, unit) -> pd.DataFrame:
         ids = neighborhoods().loc[lambda h: h.area_group == unit, "neighborhood_id"]
         return fac[fac.neighborhood_id.isin(ids)]
     return fac[fac.neighborhood_id == unit]
+
+
+# ---------------------------------------------------------------------------
+# Spatial statistics: Moran's I and LISA (local Moran), permutation inference
+# ---------------------------------------------------------------------------
+PERMUTATIONS = 999
+LISA_ALPHA = 0.05
+LISA_CLASSES = ["Hot spot", "Cold spot", "High among low", "Low among high", "Not significant"]
+
+
+@lru_cache(maxsize=2)
+def adjacency(level: str) -> dict:
+    raw = json.loads((ASSETS / "adjacency.json").read_text(encoding="utf-8"))[level]
+    if level == "area":
+        return raw
+    return {int(k): [int(x) for x in v] for k, v in raw.items()}
+
+
+def _weights(level: str, unit_list: list) -> np.ndarray:
+    """Row-standardized contiguity matrix restricted to unit_list (units with data)."""
+    idx = {u: i for i, u in enumerate(unit_list)}
+    w = np.zeros((len(unit_list), len(unit_list)))
+    adj = adjacency(level)
+    for u, i in idx.items():
+        for nb in adj.get(u, []):
+            if nb in idx:
+                w[i, idx[nb]] = 1.0
+    rs = w.sum(axis=1, keepdims=True)
+    return np.divide(w, rs, out=np.zeros_like(w), where=rs > 0)
+
+
+def _prepare(level: str, values: pd.Series):
+    v = values.dropna()
+    w = _weights(level, v.index.tolist())
+    keep = w.sum(axis=1) > 0                      # drop units with no neighbors in the analysis set
+    v = v[keep]
+    w = _weights(level, v.index.tolist())
+    x = v.to_numpy(float)
+    sd = x.std()
+    z = (x - x.mean()) / sd if sd > 0 else np.zeros_like(x)
+    return v.index, z, w
+
+
+def global_moran(level: str, values: pd.Series, seed: int = 7) -> tuple[float, float, int]:
+    """Moran's I with a two-sided permutation p-value. Returns (I, p, n)."""
+    idx, z, w = _prepare(level, values)
+    n = len(z)
+    if n < 8 or not z.any():
+        return np.nan, np.nan, n
+    zz = z @ z
+    obs = z @ w @ z / zz
+    rng = np.random.default_rng(seed)
+    zp = np.array([rng.permutation(z) for _ in range(PERMUTATIONS)])
+    sims = np.einsum("pi,ij,pj->p", zp, w, zp) / zz
+    p = (np.sum(np.abs(sims - sims.mean()) >= abs(obs - sims.mean())) + 1) / (PERMUTATIONS + 1)
+    return float(obs), float(p), n
+
+
+def local_moran(level: str, values: pd.Series, seed: int = 7) -> pd.DataFrame:
+    """LISA with conditional permutation (neighbors' values reshuffled, own value fixed)."""
+    idx, z, w = _prepare(level, values)
+    n = len(z)
+    if n < 8 or not z.any():
+        return pd.DataFrame(columns=["unit", "lisa_i", "lisa_p", "lisa_class"])
+    lag = w @ z
+    obs = z * lag
+    rng = np.random.default_rng(seed)
+    p = np.ones(n)
+    for i in range(n):
+        k = int((w[i] > 0).sum())
+        others = np.delete(z, i)
+        draws = rng.random((PERMUTATIONS, n - 1)).argsort(axis=1)[:, :k]
+        sim = z[i] * others[draws].mean(axis=1)            # row-standardized: lag = mean of neighbors
+        extreme = (sim >= obs[i]) if obs[i] >= 0 else (sim <= obs[i])
+        p[i] = (extreme.sum() + 1) / (PERMUTATIONS + 1)
+    cls = np.select([(z > 0) & (lag > 0), (z < 0) & (lag < 0), (z > 0) & (lag < 0), (z < 0) & (lag > 0)],
+                    LISA_CLASSES[:4], "Not significant")
+    cls = np.where(p < LISA_ALPHA, cls, "Not significant")
+    return pd.DataFrame({"unit": idx, "lisa_i": obs, "lisa_p": p, "lisa_class": cls})
+
+
+@lru_cache(maxsize=64)
+def lisa_rates(level: str, f: Filters, metric: str = "smoothed") -> tuple[pd.DataFrame, float, float]:
+    """LISA classes for the rate metric among units with enough data. Returns (frame, global I, p)."""
+    r, _ = unit_rates(level, f)
+    vals = r[r.sufficient].set_index("unit")[metric]
+    gi, gp, _ = global_moran(level, vals)
+    return local_moran(level, vals), gi, gp
+
+
+@lru_cache(maxsize=64)
+def lisa_category(level: str, f: Filters, category: str) -> tuple[pd.DataFrame, float, float]:
+    """LISA on each unit's share of one violation type (equivalent to its location quotient)."""
+    r, _ = unit_rates(level, f)
+    ok = set(r.loc[r.sufficient, "unit"])
+    c = unit_categories(level, f)
+    vals = c[(c.violation_category == category) & c.unit.isin(ok)].set_index("unit").share
+    gi, gp, _ = global_moran(level, vals)
+    return local_moran(level, vals), gi, gp
+
+
+@lru_cache(maxsize=64)
+def category_moran(level: str, f: Filters) -> pd.DataFrame:
+    """Global Moran's I of each violation type's share: does that type cluster geographically?"""
+    r, _ = unit_rates(level, f)
+    ok = set(r.loc[r.sufficient, "unit"])
+    c = unit_categories(level, f)
+    c = c[c.unit.isin(ok)]
+    rows = []
+    for cat, g in c.groupby("violation_category"):
+        i, p, n = global_moran(level, g.set_index("unit").share)
+        rows.append({"violation_category": cat, "moran_i": i, "p": p, "n": n, "citations": int(g.c.sum())})
+    return pd.DataFrame(rows).sort_values("moran_i", ascending=False)

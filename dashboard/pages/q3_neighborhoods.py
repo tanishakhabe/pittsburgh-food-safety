@@ -28,7 +28,12 @@ FILTER_INPUTS = [Input("q3-years", "value"), Input("q3-routine", "value"),
                  Input("q3-severity", "value"), Input("q3-groups", "value")]
 MODES = [{"label": "Violation rate", "value": "rate"},
          {"label": "High-severity rate", "value": "high"},
-         {"label": "Violation type", "value": "category"}]
+         {"label": "Violation type", "value": "category"},
+         {"label": "Hot spots", "value": "hotspots"}]
+HOT_RATE = "__rate__"
+LISA_COLORS = {"Hot spot": theme.ABOVE, "Cold spot": theme.BELOW, "High among low": "#ee8f8b",
+               "Low among high": theme.BLUE[300], "Not significant": theme.DIV_NEUTRAL}
+FAC_SCALE = [[0.0, "#fde3d6"], [0.5, "#eb6834"], [1.0, "#8f3410"]]   # 2nd sequential context = orange
 LQ_CLIP = 1.5   # log2 scale: ±1.5 ≈ 0.35× … 2.8× the city share
 
 
@@ -62,10 +67,20 @@ def layout(**_):
                 ]),
                 html.Div(className="toolbar", children=[
                     dcc.RadioItems(id="q3-mode", className="radio-inline", value="rate", inline=True, options=MODES),
-                    html.Div(style={"flex": "1 1 240px"}, children=dcc.Dropdown(
-                        id="q3-category", options=cats, value=cats[0], clearable=False, disabled=True)),
+                ]),
+                html.Div(className="toolbar", children=[
+                    html.Div(id="q3-category-wrap", style={"flex": "1 1 240px", "display": "none"},
+                             children=dcc.Dropdown(id="q3-category", options=cats, value=cats[0], clearable=False)),
+                    html.Div(id="q3-hotvar-wrap", style={"flex": "1 1 240px", "display": "none"},
+                             children=dcc.Dropdown(
+                                 id="q3-hotvar", clearable=False, value=HOT_RATE,
+                                 options=[{"label": "Hot spots of: overall violation rate", "value": HOT_RATE}]
+                                 + [{"label": f"Hot spots of: {c}", "value": c} for c in cats])),
                     dcc.Checklist(id="q3-points", className="radio-inline",
                                   options=[{"label": " Facility points", "value": "on"}], value=[]),
+                    html.Button("\u25B6 Play years", id="q3-play", className="btn play-btn", n_clicks=0,
+                                title="Step the map through one year at a time"),
+                    dcc.Interval(id="q3-tick", interval=1800, disabled=True),
                 ]),
                 dcc.Loading(type="dot", color=theme.SERIES[0], children=dcc.Graph(
                     id="q3-map", config={**theme.GRAPH_CONFIG, "scrollZoom": True}, style={"height": "600px"})),
@@ -101,11 +116,9 @@ def layout(**_):
                     id="q3-table", sort_action="native", page_size=13, style_as_list_view=True,
                     style_table={"overflowX": "auto"},
                     style_data={"whiteSpace": "normal", "height": "auto"},
-                    style_header={"fontWeight": 600, "backgroundColor": theme.SURFACE, "color": theme.INK_2,
-                                  "borderBottom": f"1px solid {theme.AXIS}", "whiteSpace": "normal"},
+                    style_header={"fontWeight": 600, "whiteSpace": "normal"},
                     style_cell={"fontFamily": theme.FONT, "fontSize": 13, "padding": "6px 8px",
-                                "backgroundColor": theme.SURFACE, "color": theme.INK, "textAlign": "left",
-                                "border": "none", "borderBottom": f"1px solid {theme.GRID}"},
+                                "textAlign": "left", "border": "none"},
                     style_cell_conditional=[{"if": {"column_type": "numeric"}, "textAlign": "right",
                                              "fontVariantNumeric": "tabular-nums"}],
                 ),
@@ -120,6 +133,15 @@ def layout(**_):
             dcc.Graph(id="q3-heatmap", config=theme.GRAPH_CONFIG),
         ]),
 
+        html.Div(className="card", style={"marginBottom": "16px"}, children=[
+            section("Do violation types cluster geographically?",
+                    "Moran's I for each violation type's share of a neighborhood's violations, using shared borders "
+                    "as neighbors. Above 0 = neighborhoods next to each other look alike (clustering). Blue bars are "
+                    "significant (permutation test, p < 0.05). Click a bar to map that type's hot spots."),
+            html.Div(id="q3-cluster-note", className="cluster-note"),
+            dcc.Graph(id="q3-moran", config=theme.GRAPH_CONFIG),
+        ]),
+
         html.Details(className="card howto", style={"marginBottom": "16px"}, children=[
             html.Summary("How to read this page"),
             html.P([html.B("Smoothed rate. "), "Empirical-Bayes (gamma–Poisson) estimate. A neighborhood with "
@@ -131,6 +153,10 @@ def layout(**_):
             html.P([html.B("Location quotient (LQ). "), "LQ = 2 means that violation type makes up twice as large a "
                     "share of the neighborhood's violations as it does city-wide. Significance uses the adjusted "
                     "standardized residual of the neighborhood × violation-type table."]),
+            html.P([html.B("Hot spots (LISA). "), "Local Moran's I compares each neighborhood with the average of the "
+                    "neighborhoods it borders. A hot spot is a high-rate neighborhood surrounded by high-rate "
+                    "neighbors; a cold spot is low surrounded by low. Significance comes from 999 random "
+                    "reshuffles of the neighbors (p < 0.05); with about 75 tests a few false positives are expected."]),
             html.P([html.B("Coverage. "), "Only facilities inside City of Pittsburgh boundaries are included "
                     "(about 11,000 of 30,000 county facilities). Counts use cited violations (rating V)."]),
         ]),
@@ -189,20 +215,40 @@ def _empty_fig(msg: str, height=300):
 # ---------------------------------------------------------------------------
 # Figures
 # ---------------------------------------------------------------------------
-def _map_figure(level, f, r, m, mode, category, cats, selected, show_points):
+def _map_figure(level, f, r, m, mode, category, cats, selected, show_points, hotvar=HOT_RATE):
     gj = data.geojson(level)
     unit_word = "area" if level == "area" else "neighborhood"
     ok, thin = r[r.sufficient], r[~r.sufficient]
     fig = go.Figure()
 
-    if mode == "category":
+    if mode == "hotspots":
+        lisa = (data.lisa_rates(level, f)[0] if hotvar == HOT_RATE else data.lisa_category(level, f, hotvar)[0])
+        ok = ok.merge(lisa[["unit", "lisa_class", "lisa_p"]], on="unit", how="left")
+        ok["lisa_class"] = ok.lisa_class.fillna("Not significant")
+        what = "violation rate" if hotvar == HOT_RATE else f"share of {hotvar}"
+        for cls in data.LISA_CLASSES[::-1]:            # not-significant first so colored units draw on top
+            g = ok[ok.lisa_class == cls]
+            if g.empty:
+                continue
+            fig.add_trace(go.Choroplethmap(
+                geojson=gj, locations=g.unit, z=np.zeros(len(g)), showscale=False,
+                colorscale=[[0, LISA_COLORS[cls]], [1, LISA_COLORS[cls]]],
+                marker=dict(line=dict(color=theme.SURFACE, width=0.8),
+                            opacity=0.9 if cls != "Not significant" else 0.6),
+                customdata=np.stack([g.name, g.area, g.smoothed.round(2), g.lisa_p.fillna(1).round(3)], axis=-1),
+                hovertemplate=("<b>%{customdata[0]}</b><br>%{customdata[1]}<br>"
+                               f"<b>{cls}</b> for {what}<br>"
+                               "Smoothed rate %{customdata[2]} · p = %{customdata[3]}<extra></extra>"),
+                name=cls,
+            ))
+    elif mode == "category":
         c = cats[cats.violation_category == category].set_index("unit")
         ok = ok.assign(lq=ok.unit.map(c.lq), z=ok.unit.map(c.z), share=ok.unit.map(c.share) * 100,
                        count=ok.unit.map(c.c).fillna(0), city_share=float(c.city_share.iloc[0] * 100) if len(c) else 0)
         ok = ok.assign(color=np.clip(np.log2(ok.lq.replace(0, np.nan).fillna(2 ** -LQ_CLIP)), -LQ_CLIP, LQ_CLIP))
         fig.add_trace(go.Choroplethmap(
             geojson=gj, locations=ok.unit, z=ok.color, zmin=-LQ_CLIP, zmax=LQ_CLIP, colorscale=theme.DIVERGING,
-            marker=dict(line=dict(color="#ffffff", width=0.8), opacity=0.85),
+            marker=dict(line=dict(color=theme.SURFACE, width=0.8), opacity=0.85),
             customdata=np.stack([ok.name, ok.area, ok.lq.round(2), ok.share.round(1), ok.city_share.round(1),
                                  ok.z.round(1), ok["count"].astype(int), ok.inspections.astype(int)], axis=-1),
             hovertemplate=("<b>%{customdata[0]}</b><br>%{customdata[1]}<br>"
@@ -220,7 +266,7 @@ def _map_figure(level, f, r, m, mode, category, cats, selected, show_points):
                            else ("high_pct", "% inspections w/<br>high-severity", ".0f"))
         fig.add_trace(go.Choroplethmap(
             geojson=gj, locations=ok.unit, z=ok[col], colorscale=theme.SEQUENTIAL,
-            marker=dict(line=dict(color="#ffffff", width=0.8), opacity=0.85),
+            marker=dict(line=dict(color=theme.SURFACE, width=0.8), opacity=0.85),
             customdata=np.stack([ok.name, ok.area, ok.smoothed.round(2), ok.rate.round(2), ok.ci_lo.round(2),
                                  ok.ci_hi.round(2), ok.inspections.astype(int), ok["rank"].fillna(0).astype(int),
                                  ok.high_pct.round(1), ok.flag], axis=-1),
@@ -239,7 +285,7 @@ def _map_figure(level, f, r, m, mode, category, cats, selected, show_points):
         fig.add_trace(go.Choroplethmap(
             geojson=gj, locations=thin.unit, z=np.zeros(len(thin)), showscale=False,
             colorscale=[[0, theme.NO_DATA], [1, theme.NO_DATA]],
-            marker=dict(line=dict(color="#ffffff", width=0.8), opacity=0.75),
+            marker=dict(line=dict(color=theme.SURFACE, width=0.8), opacity=0.75),
             customdata=np.stack([thin.name, thin.inspections.astype(int)], axis=-1),
             hovertemplate=("<b>%{customdata[0]}</b><br>Only %{customdata[1]} inspections in these filters: "
                            "too few for a reliable rate<extra></extra>"),
@@ -250,10 +296,16 @@ def _map_figure(level, f, r, m, mode, category, cats, selected, show_points):
         fac = data.unit_facilities(level, selected) if selected is not None else data.facilities()
         if len(fac):
             per = (fac.violations / fac.inspections.replace(0, np.nan)).round(2).fillna(0)
+            focused = selected is not None
             fig.add_trace(go.Scattermap(
                 lon=fac.lon, lat=fac.lat, mode="markers",
-                marker=dict(size=np.clip(4 + np.sqrt(fac.inspections) * 1.6, 5, 16) if selected is not None else 4,
-                            color=theme.HIGHLIGHT, opacity=0.8 if selected is not None else 0.45),
+                marker=dict(size=np.clip(4 + np.sqrt(fac.inspections) * 1.6, 6, 16) if focused else 5,
+                            color=per.clip(upper=8), cmin=0, cmax=8, colorscale=FAC_SCALE,
+                            opacity=0.9 if focused else 0.6,
+                            colorbar=dict(title=dict(text="Facility<br>violations /<br>inspection", side="top"),
+                                          thickness=10, len=0.4, x=0.99, y=0.98, xanchor="right", yanchor="top",
+                                          bgcolor="rgba(252,252,251,0.9)", tickvals=[0, 2, 4, 6, 8],
+                                          ticktext=["0", "2", "4", "6", "8+"])),
                 customdata=np.stack([fac.facility_name, fac.address.fillna(""), fac.category,
                                      fac.inspections, fac.violations, per], axis=-1),
                 hovertemplate=("<b>%{customdata[0]}</b><br>%{customdata[1]}<br>%{customdata[2]}<br>"
@@ -365,7 +417,43 @@ def _heatmap_figure(level, r, cats, selected):
     return fig
 
 
-def _dumbbell(cats_unit: pd.DataFrame, unit_word: str):
+def _moran_figure(cm: pd.DataFrame):
+    if cm.empty or cm.moran_i.isna().all():
+        return _empty_fig("Not enough neighborhoods with data to test clustering", 300)
+    d = cm.dropna(subset=["moran_i"]).sort_values("moran_i")
+    sig = (d.p < 0.05).to_numpy()
+    fig = go.Figure(go.Bar(
+        x=d.moran_i, y=[_short(c, 34) for c in d.violation_category], orientation="h",
+        marker=dict(color=np.where(sig, theme.SERIES[0], theme.WITHIN), line=dict(color=theme.SURFACE, width=1)),
+        customdata=np.stack([d.violation_category, d.p.round(3), d.citations,
+                             np.where(sig, "clusters", "no evidence of clustering")], axis=-1),
+        hovertemplate=("<b>%{customdata[0]}</b><br>Moran's I = %{x:.2f} · p = %{customdata[1]} "
+                       "(%{customdata[3]})<br>%{customdata[2]:,} citations<extra></extra>"),
+    ))
+    fig.add_vline(x=0, line=dict(color=theme.AXIS, width=1.5))
+    fig.update_layout(height=60 + 19 * len(d), xaxis=dict(title="Moran's I (spatial autocorrelation)", zeroline=False),
+                      yaxis=dict(showgrid=False, fixedrange=True), margin=dict(l=8, r=8, t=8, b=8), bargap=0.3)
+    return fig
+
+
+def _cluster_note(cm, gi, gp, lisa_rate, level):
+    word = "areas" if level == "area" else "neighborhoods"
+    kids = []
+    if gi == gi:
+        verdict = "do cluster" if gp < 0.05 else "do not significantly cluster"
+        kids += ["Overall violation rates ", html.B(verdict), f" across {word} (Moran's I = {gi:.2f}, p = {gp:.3f}). "]
+    hot = lisa_rate[lisa_rate.lisa_class == "Hot spot"]
+    if len(hot):
+        names = data.units(level).set_index("unit").loc[hot.unit, "name"].tolist()
+        kids += ["Local hot spot: ", html.B(", ".join(names[:8]) + ("\u2026" if len(names) > 8 else "")), ". "]
+    sig = cm[(cm.p < 0.05) & (cm.moran_i > 0)]
+    if len(sig):
+        kids += [html.B(f"{len(sig)} of {len(cm)}"), " violation types cluster significantly; strongest: ",
+                 html.B(", ".join(sig.violation_category.head(3))), "."]
+    return kids
+
+
+def _dumbbell(cats_unit: pd.DataFrame, unit_word: str, dark=None):
     sig = cats_unit[cats_unit.z.abs() >= 2]
     top = pd.concat([sig[sig.z > 0].nlargest(5, "z"), sig[sig.z < 0].nsmallest(2, "z")])
     if top.empty:
@@ -387,10 +475,10 @@ def _dumbbell(cats_unit: pd.DataFrame, unit_word: str):
     fig.update_layout(height=40 + 30 * len(top), margin=dict(l=4, r=8, t=28, b=4),
                       xaxis=dict(title=None, ticksuffix="%", rangemode="tozero"), yaxis=dict(showgrid=False),
                       legend=dict(y=1.0, yanchor="bottom"))
-    return dcc.Graph(figure=fig, config={**theme.GRAPH_CONFIG, "displayModeBar": False})
+    return dcc.Graph(figure=theme.themed(fig, dark), config={**theme.GRAPH_CONFIG, "displayModeBar": False})
 
 
-def _trend(level, f, unit, unit_word):
+def _trend(level, f, unit, unit_word, dark=None):
     t = data.unit_trend(level, f, unit)
     fig = go.Figure()
     fig.add_trace(go.Scatter(x=t.year, y=t.city, mode="lines", name="City", line=dict(color=theme.MUTED, width=2, dash="dash"),
@@ -404,10 +492,10 @@ def _trend(level, f, unit, unit_word):
     fig.update_layout(height=190, margin=dict(l=4, r=8, t=28, b=4), hovermode="x unified",
                       xaxis=dict(dtick=2, showgrid=False), yaxis=dict(rangemode="tozero"),
                       legend=dict(y=1.0, yanchor="bottom"))
-    return dcc.Graph(figure=fig, config={**theme.GRAPH_CONFIG, "displayModeBar": False})
+    return dcc.Graph(figure=theme.themed(fig, dark), config={**theme.GRAPH_CONFIG, "displayModeBar": False})
 
 
-def _severity_bar(sev: pd.Series):
+def _severity_bar(sev: pd.Series, dark=None):
     total = sev.sum()
     if not total:
         return html.Div()
@@ -419,10 +507,10 @@ def _severity_bar(sev: pd.Series):
     fig.update_layout(barmode="stack", height=74, margin=dict(l=4, r=4, t=24, b=4), showlegend=True,
                       xaxis=dict(visible=False, range=[0, 100]), yaxis=dict(visible=False),
                       legend=dict(y=1.0, yanchor="bottom", traceorder="normal", font=dict(size=11)))
-    return dcc.Graph(figure=fig, config={"displayModeBar": False})
+    return dcc.Graph(figure=theme.themed(fig, dark), config={"displayModeBar": False})
 
 
-def _profile(level, f, r, m, cats, selected):
+def _profile(level, f, r, m, cats, selected, dark=None, lisa_class=None):
     unit_word = "area" if level == "area" else "neighborhood"
     if selected is None or selected not in set(r.unit):
         ok = r[r.sufficient]
@@ -440,7 +528,7 @@ def _profile(level, f, r, m, cats, selected):
                 kpi("Below city (95%)", f"{(ok.flag == 'Below city').sum()}"),
             ]),
             html.Div("Severity mix of violations", className="subhead"),
-            _severity_bar(sev),
+            _severity_bar(sev, dark),
             html.P(["Hover a ", unit_word, " for its numbers. ", html.B("Click"), " one, or use the search box, "
                     "to open its profile here: how it compares with the city, which violation types stand out, "
                     "and its trend over time."], className="hint", style={"marginTop": "12px"}),
@@ -452,6 +540,10 @@ def _profile(level, f, r, m, cats, selected):
     chips = [_flag_chip(row.flag)]
     if row.sufficient:
         chips.append(html.Span(f"#{int(row['rank'])} of {int(r.sufficient.sum())} by rate", className="chip chip-none"))
+    if lisa_class in ("Hot spot", "Cold spot", "High among low", "Low among high"):
+        warm = lisa_class.startswith(("Hot", "High"))
+        chips.append(html.Span(lisa_class, className="chip " + ("chip-above" if warm else "chip-below"),
+                               title="Local Moran's I on the violation rate, p < 0.05"))
     kids.append(html.Div(chips, style={"marginBottom": "8px"}))
 
     if row.inspections == 0:
@@ -478,10 +570,10 @@ def _profile(level, f, r, m, cats, selected):
     kids += [html.Div("Violation types that stand out", className="subhead"),
              html.Div("Share of this " + unit_word + "'s violations vs. city-wide (significant differences only)",
                       className="hint"),
-             _dumbbell(cats[cats.unit == selected], unit_word),
+             _dumbbell(cats[cats.unit == selected], unit_word, dark),
              html.Div("Trend", className="subhead"),
              html.Div("All years shown; shaded band = selected years", className="hint"),
-             _trend(level, f, selected, unit_word)]
+             _trend(level, f, selected, unit_word, dark)]
     groups = data.unit_groups(level, f, selected).head(5)
     if len(groups):
         kids += [html.Div("Facility mix (top 5 by inspections)", className="subhead"),
@@ -518,7 +610,7 @@ def _table(level, r, f):
 # ---------------------------------------------------------------------------
 @callback(
     Output("q3-level", "value"), Output("q3-compare", "value"),
-    Output("q3-search", "options"), Output("q3-compare", "options"),
+    Output("q3-search", "options"), Output("q3-compare", "options"), Output("q3-search", "placeholder"),
     Input("q3-level", "value"), Input("q3-quick", "n_clicks"),
 )
 def _level_controls(level, _quick):
@@ -529,22 +621,46 @@ def _level_controls(level, _quick):
     search = [{"label": n if level == "area" else f"{n}  ·  {a}", "value": k, "search": f"{n} {a}"}
               for k, n, a in zip(u.unit, u.name, u.area)]
     compare = [{"label": n, "value": k} for k, n in zip(u.unit, u.name)]
-    return level, comp, search, compare
+    return level, comp, search, compare, "Search an area\u2026" if level == "area" else "Search a neighborhood\u2026"
 
 
-@callback(Output("q3-category", "disabled"), Input("q3-mode", "value"))
-def _toggle_category(mode):
-    return mode != "category"
+@callback(Output("q3-category-wrap", "style"), Output("q3-hotvar-wrap", "style"), Input("q3-mode", "value"))
+def _toggle_dropdowns(mode):
+    show, hide = {"flex": "1 1 240px"}, {"flex": "1 1 240px", "display": "none"}
+    return (show if mode == "category" else hide), (show if mode == "hotspots" else hide)
+
+
+PLAY, STOP = "\u25B6 Play years", "\u25A0 Stop"
 
 
 @callback(
-    Output("q3-mode", "value"), Output("q3-category", "value"),
-    Input("q3-heatmap", "clickData"), prevent_initial_call=True,
+    Output("q3-years", "value"), Output("q3-tick", "disabled"), Output("q3-play", "children"),
+    Input("q3-play", "n_clicks"), Input("q3-tick", "n_intervals"),
+    State("q3-years", "value"), State("q3-tick", "disabled"), prevent_initial_call=True,
 )
-def _heatmap_column(click):
-    if not click:
-        return no_update, no_update
-    return "category", click["points"][0]["customdata"][0]
+def _play(_n, _tick, years, stopped):
+    lo, hi = data.year_bounds()
+    if ctx.triggered_id == "q3-play":
+        if stopped:                                  # start from the first year
+            return [lo, lo], False, STOP
+        return [lo, hi], True, PLAY                  # stop: back to the full range
+    y = (years or [lo, lo])[0] + 1
+    if y > hi:
+        return [lo, hi], True, PLAY
+    return [y, y], no_update, no_update
+
+
+@callback(
+    Output("q3-mode", "value"), Output("q3-category", "value"), Output("q3-hotvar", "value"),
+    Input("q3-heatmap", "clickData"), Input("q3-moran", "clickData"), prevent_initial_call=True,
+)
+def _map_violation_type(heat_click, moran_click):
+    if ctx.triggered_id == "q3-moran" and moran_click:
+        cat = moran_click["points"][0]["customdata"][0]
+        return "hotspots", cat, cat
+    if heat_click:
+        return "category", heat_click["points"][0]["customdata"][0], no_update
+    return no_update, no_update, no_update
 
 
 @callback(
@@ -587,18 +703,19 @@ def _select(map_click, search, cell, funnel_click, heat_click, level, viewport, 
     Output("q3-kpis", "children"), Output("q3-map", "figure"), Output("q3-map-note", "children"),
     Output("q3-profile", "children"), Output("q3-funnel", "figure"), Output("q3-table", "data"),
     Output("q3-table", "columns"), Output("q3-table", "style_data_conditional"), Output("q3-heatmap", "figure"),
+    Output("q3-moran", "figure"), Output("q3-cluster-note", "children"),
     *FILTER_INPUTS, Input("q3-level", "value"), Input("q3-mode", "value"), Input("q3-category", "value"),
-    Input("q3-points", "value"), Input("q3-selected", "data"),
+    Input("q3-hotvar", "value"), Input("q3-points", "value"), Input("q3-selected", "data"), Input("theme", "data"),
 )
-def _render(years, routine, severity, groups, level, mode, category, points, selected):
+def _render(years, routine, severity, groups, level, mode, category, hotvar, points, selected, dark):
     try:
         f = data.Filters.from_inputs(years, routine, severity, groups)
         r, m = data.unit_rates(level, f)
         cats = data.unit_categories(level, f)
     except DataUnavailable as e:
         msg = html.Div(str(e), className="card empty")
-        empty = _empty_fig(str(e))
-        return [msg], empty, "", [], empty, [], [], [], empty
+        empty = theme.themed(_empty_fig(str(e)), dark)
+        return [msg], empty, "", [], empty, [], [], [], empty, empty, ""
 
     unit_word = "area" if level == "area" else "neighborhood"
     ok = r[r.sufficient]
@@ -617,8 +734,20 @@ def _render(years, routine, severity, groups, level, mode, category, points, sel
         kpis = [kpi("City-wide rate", f"{m:.2f}" if m else "–", _rate_label(f)),
                 kpi("Not enough data", "–", "Widen the filters")]
 
-    fig_map = _map_figure(level, f, r, m, mode, category, cats, selected, bool(points))
-    if mode == "category":
+    fig_map = _map_figure(level, f, r, m, mode, category, cats, selected, bool(points), hotvar or HOT_RATE)
+    lisa_rate, gi, gp = data.lisa_rates(level, f)
+    lisa_sel = lisa_rate.loc[lisa_rate.unit == selected, "lisa_class"]
+    if mode == "hotspots":
+        what = "overall violation rate" if (hotvar or HOT_RATE) == HOT_RATE else f"share of {hotvar}"
+        note = html.Div([
+            f"Local clusters of the {what} among {unit_word}s with enough data (p < 0.05). ",
+            html.Div(className="legend-swatches", children=[
+                html.Span([html.Span(className="sw", style={"background": theme.c(LISA_COLORS[k], dark)}), k])
+                for k in data.LISA_CLASSES] + [
+                html.Span([html.Span(className="sw", style={"background": theme.c(theme.NO_DATA, dark)}),
+                           "Insufficient data"])]),
+        ])
+    elif mode == "category":
         note = (f"Color: how much more (red) or less (blue) of {unit_word}s' violations are “{category}” "
                 f"compared with the city-wide share. Grey = fewer than {data.MIN_INSPECTIONS} inspections.")
     elif mode == "high":
@@ -629,21 +758,28 @@ def _render(years, routine, severity, groups, level, mode, category, points, sel
 
     rows, cols = _table(level, r, f)
     sel_name = r.loc[r.unit == selected, "name"]
-    style = [{"if": {"filter_query": '{flag} = "Above city"', "column_id": "flag"}, "color": theme.ABOVE, "fontWeight": 600},
-             {"if": {"filter_query": '{flag} = "Below city"', "column_id": "flag"}, "color": theme.BELOW, "fontWeight": 600},
+    hl_bg = theme.c("#fdf0ea", dark)
+    below = "#86b6ef" if theme.is_dark(dark) else theme.BELOW
+    style = [{"if": {"filter_query": '{flag} = "Above city"', "column_id": "flag"},
+              "color": theme.c(theme.ABOVE, dark), "fontWeight": 600},
+             {"if": {"filter_query": '{flag} = "Below city"', "column_id": "flag"}, "color": below, "fontWeight": 600},
              {"if": {"filter_query": '{flag} = "Insufficient data"'}, "color": theme.MUTED},
-             {"if": {"state": "active"}, "backgroundColor": "#fdf0ea", "border": "none"}]
+             {"if": {"state": "active"}, "backgroundColor": hl_bg, "border": "none"}]
     if len(sel_name):
         style.append({"if": {"filter_query": '{name} = "' + sel_name.iloc[0].replace('"', '') + '"'},
-                      "backgroundColor": "#fdf0ea", "fontWeight": 600})
+                      "backgroundColor": hl_bg, "fontWeight": 600})
 
-    return (kpis, fig_map, note, _profile(level, f, r, m, cats, selected), _funnel_figure(r, m, selected, f),
-            rows, cols, style, _heatmap_figure(level, r, cats, selected))
+    cm = data.category_moran(level, f)
+    T = lambda fig: theme.themed(fig, dark)  # noqa: E731
+    return (kpis, T(fig_map), note,
+            _profile(level, f, r, m, cats, selected, dark, lisa_sel.iloc[0] if len(lisa_sel) else None),
+            T(_funnel_figure(r, m, selected, f)), rows, cols, style, T(_heatmap_figure(level, r, cats, selected)),
+            T(_moran_figure(cm)), _cluster_note(cm, gi, gp, lisa_rate, level))
 
 
 @callback(Output("q3-compare-out", "children"), *FILTER_INPUTS, Input("q3-compare", "value"),
-          State("q3-level", "value"))
-def _compare(years, routine, severity, groups, chosen, level):
+          Input("theme", "data"), State("q3-level", "value"))
+def _compare(years, routine, severity, groups, chosen, dark, level):
     chosen = (chosen or [])[:3]
     if len(chosen) < 2:
         return html.Div("Choose two or three to compare, or try the Downtown vs. Oakland shortcut.", className="hint")
@@ -661,7 +797,8 @@ def _compare(years, routine, severity, groups, chosen, level):
     cards = []
     for i, u in enumerate(chosen):
         row = r.loc[u]
-        cards.append(html.Div(className="card", style={"borderTop": f"4px solid {theme.SERIES[i]}"}, children=[
+        cards.append(html.Div(className="card", style={"borderTop": f"4px solid {theme.c(theme.SERIES[i], dark)}"},
+                              children=[
             html.Div(row["name"], style={"fontWeight": 700, "fontSize": "15px"}),
             html.Div([html.Span(f"{row.smoothed:.2f}" if row.inspections else "–", className="kpi-value"),
                       html.Span(" per inspection (smoothed)", className="kpi-note")]),
@@ -692,5 +829,5 @@ def _compare(years, routine, severity, groups, chosen, level):
                       yaxis=dict(showgrid=False), margin=dict(l=8, r=8, t=36, b=8))
     return html.Div([
         html.Div(cards, className="grid grid-3" if len(chosen) == 3 else "grid grid-2"),
-        dcc.Graph(figure=fig, config=theme.GRAPH_CONFIG),
+        dcc.Graph(figure=theme.themed(fig, dark), config=theme.GRAPH_CONFIG),
     ])
