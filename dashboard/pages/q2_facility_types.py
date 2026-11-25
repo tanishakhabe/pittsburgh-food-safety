@@ -8,11 +8,10 @@ import plotly.graph_objects as go
 from dash import Input, Output, callback, dcc, html
 
 from dashboard import data, theme
-from dashboard.components import section
+from dashboard.components import page_header, panel
 from dashboard.db import DataUnavailable
 
-dash.register_page(__name__, path="/q2", name="Q2 · Facility types",
-                   title="Q2 · Facility types · Pittsburgh Food Safety")
+dash.register_page(__name__, path="/q2", name="Facility types", title="Facility types · Pittsburgh Food Safety")
 
 
 def _figure(d):
@@ -29,13 +28,12 @@ def _figure(d):
 
 def layout(**_):
     return html.Div([
-        html.H1("How do violations differ across facility types?", className="page-title"),
-        html.P("Starter page for the Q2 team. A group × violation-type heatmap and drilldowns are still to come. "
-               "The source has no separate café category; groups are defined in serving/category_groups.csv.",
-               className="page-lede"),
-        html.Div(className="card", children=[
-            section("Average violations per routine inspection, by facility group"),
-            dcc.Graph(id="q2-groups", config=theme.GRAPH_CONFIG)]),
+        page_header("Research question 2", "Violations by facility type",
+                    "How violation rates differ across facility categories. A facility-type by violation-type "
+                    "breakdown is still to come.", badge="In progress"),
+        panel("Violations per routine inspection, by facility group",
+              "Groups are defined in serving/category_groups.csv. The source has no separate café category.",
+              dcc.Graph(id="q2-groups", config=theme.GRAPH_CONFIG)),
     ])
 
 

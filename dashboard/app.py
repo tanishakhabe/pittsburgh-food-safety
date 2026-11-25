@@ -21,31 +21,39 @@ app = Dash(
     use_pages=True,
     pages_folder=os.path.join(os.path.dirname(__file__), "pages"),
     title="Pittsburgh Food Safety",
+    external_stylesheets=["https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"],
     suppress_callback_exceptions=True,
 )
 server = app.server  # for gunicorn / hosting
 
-NAV = [("Overview", "/"), ("Q1 · Violations", "/q1"), ("Q2 · Facility types", "/q2"), ("Q3 · Neighborhoods", "/q3")]
+NAV = [("Overview", "/"), ("Violations", "/q1"), ("Facility types", "/q2"), ("Neighborhoods", "/q3"),
+       ("Methods", "/methods")]
 
 app.layout = html.Div(className="shell", children=[
     dcc.Location(id="url"),
-    html.Header(className="topbar", children=[
-        html.Div(className="brand", children=[
-            html.Span("Pittsburgh Food Safety", className="brand-title"),
-            html.Span("Allegheny County inspections 2014–2025 · Group 7", className="brand-sub"),
+    html.Header(className="topbar", children=html.Div(className="topbar-inner", children=[
+        dcc.Link(href="/", className="brand", children=[
+            html.Span("PF", className="brand-mark", **{"aria-hidden": "true"}),
+            html.Span(className="brand-text", children=[
+                html.Span("Pittsburgh Food Safety", className="brand-title"),
+                html.Span("Allegheny County inspections", className="brand-sub"),
+            ]),
         ]),
         html.Nav(className="nav", children=[
-            *[dcc.Link(label, href=href, className="nav-link", id={"type": "nav", "href": href}) for label, href in NAV],
-            html.Button("◐", id="theme-toggle", className="btn theme-toggle", n_clicks=0,
-                        title="Switch light / dark theme", **{"aria-label": "Switch light or dark theme"}),
+            dcc.Link(label, href=href, className="nav-link", id={"type": "nav", "href": href}) for label, href in NAV]),
+        html.Div(className="topbar-actions", children=[
+            html.Button([html.Span(className="icon icon-moon"), html.Span(className="icon icon-sun")],
+                        id="theme-toggle", className="btn btn-ghost btn-icon theme-toggle", n_clicks=0,
+                        title="Toggle dark mode", **{"aria-label": "Toggle dark mode"}),
         ]),
-    ]),
+    ])),
     # "light" | "dark"; persisted per browser. Figure callbacks take Input("theme", "data").
     dcc.Store(id="theme", storage_type="local"),
     html.Main(className="content", children=[dash.page_container]),
     html.Footer(className="footer", children=[
-        "Data: Allegheny County Health Department & City of Pittsburgh via WPRDC. ",
-        "Counts use cited violations (rating V) from the cleaned staging tables.",
+        html.Span(["Data: Allegheny County Health Department and City of Pittsburgh, via ",
+                   html.A("WPRDC", href="https://data.wprdc.org", target="_blank", rel="noopener"), "."]),
+        html.Span(["Group 7 · Data Engineering · ", dcc.Link("Methods and definitions", href="/methods")]),
     ]),
 ])
 

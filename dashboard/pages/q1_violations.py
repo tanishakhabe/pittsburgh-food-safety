@@ -9,10 +9,10 @@ import plotly.graph_objects as go
 from dash import Input, Output, callback, dcc, html
 
 from dashboard import data, theme
-from dashboard.components import section
+from dashboard.components import page_header, panel
 from dashboard.db import DataUnavailable
 
-dash.register_page(__name__, path="/q1", name="Q1 · Violations", title="Q1 · Violations · Pittsburgh Food Safety")
+dash.register_page(__name__, path="/q1", name="Violations", title="Violations · Pittsburgh Food Safety")
 
 
 def _figures(d):
@@ -22,7 +22,7 @@ def _figures(d):
         fig.add_trace(go.Bar(y=top.violation_category, x=top[f"v_{sev}"], orientation="h", name=sev.title(),
                              marker=dict(color=theme.SEVERITY_COLORS[sev], line=dict(color=theme.SURFACE, width=1)),
                              hovertemplate=f"%{{y}}<br>{sev.title()}: %{{x:,}}<extra></extra>"))
-    fig.update_layout(barmode="stack", height=520, xaxis_title="Citations, 2014–2025", yaxis_showgrid=False)
+    fig.update_layout(barmode="stack", height=520, xaxis_title="Citations", yaxis_showgrid=False)
 
     rec = d.assign(pct=100 * d.facilities_cited_2plus / d.facilities_cited).nlargest(15, "violations")
     rec = rec.sort_values("pct")
@@ -39,17 +39,15 @@ def _figures(d):
 
 def layout(**_):
     return html.Div([
-        html.H1("What are the most common and most recurring violations?", className="page-title"),
-        html.P("Starter page for the Q1 team. Permit-status and nonprofit (fee-exempt proxy) analyses still to come.",
-               className="page-lede"),
+        page_header("Research question 1", "Common and recurring violations",
+                    "Which violations are cited most often, and which keep coming back at the same facility. "
+                    "Permit-status and nonprofit comparisons are still to come.", badge="In progress"),
         html.Div(className="grid grid-2", children=[
-            html.Div(className="card", children=[
-                section("Most common violation types", "Top 15, stacked by severity"),
-                dcc.Graph(id="q1-common", config=theme.GRAPH_CONFIG)]),
-            html.Div(className="card", children=[
-                section("Which violations recur at the same facility?",
-                        "Of facilities ever cited for the type, the share cited at two or more inspections"),
-                dcc.Graph(id="q1-recur", config=theme.GRAPH_CONFIG)]),
+            panel("Most common violation types", "Top 15 by citations, 2014 to 2025, split by severity",
+                  dcc.Graph(id="q1-common", config=theme.GRAPH_CONFIG)),
+            panel("Violations that recur at the same facility",
+                  "Of facilities ever cited for a type, the share cited for it at two or more inspections",
+                  dcc.Graph(id="q1-recur", config=theme.GRAPH_CONFIG)),
         ]),
     ])
 

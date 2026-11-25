@@ -17,20 +17,22 @@ import plotly.graph_objects as go
 from dash import Input, Output, State, callback, ctx, dash_table, dcc, html, no_update
 
 from dashboard import data, theme
-from dashboard.components import filter_bar, fmt_int, kpi, section
+from dashboard.components import filter_bar, fmt_int, page_header, panel, stat
 from dashboard.db import DataUnavailable
 
-dash.register_page(__name__, path="/q3", name="Q3 · Neighborhoods", title="Q3 · Neighborhoods · Pittsburgh Food Safety")
+dash.register_page(__name__, path="/q3", name="Neighborhoods", title="Neighborhoods · Pittsburgh Food Safety")
 
 PGH_CENTER = {"lat": 40.4406, "lon": -79.9959}
 PGH_ZOOM = 11.2
 FILTER_INPUTS = [Input("q3-years", "value"), Input("q3-routine", "value"),
                  Input("q3-severity", "value"), Input("q3-groups", "value")]
 MODES = [{"label": "Violation rate", "value": "rate"},
-         {"label": "High-severity rate", "value": "high"},
+         {"label": "High severity", "value": "high"},
          {"label": "Violation type", "value": "category"},
          {"label": "Hot spots", "value": "hotspots"}]
 HOT_RATE = "__rate__"
+PLAY_LABEL = [html.Span(className="icon icon-play"), "Play years"]
+STOP_LABEL = [html.Span(className="icon icon-stop"), "Stop"]
 LISA_COLORS = {"Hot spot": theme.ABOVE, "Cold spot": theme.BELOW, "High among low": "#ee8f8b",
                "Low among high": theme.BLUE[300], "Not significant": theme.DIV_NEUTRAL}
 FAC_SCALE = [[0.0, "#fde3d6"], [0.5, "#eb6834"], [1.0, "#8f3410"]]   # 2nd sequential context = orange
@@ -48,118 +50,89 @@ def layout(**_):
         return html.Div(className="card empty", children=str(e))
 
     return html.Div([
-        html.H1("How do food safety violation rates differ across Pittsburgh neighborhoods?", className="page-title"),
-        html.P(["Rates are ", html.B("violations per inspection"), ", so neighborhoods that are inspected more often "
-                "aren't penalized for it. The map shows a ", html.B("smoothed"), " rate that pulls neighborhoods with "
-                "few inspections toward the city average. Neighborhoods with fewer than "
-                f"{data.MIN_INSPECTIONS} inspections in the current filters are greyed out."], className="page-lede"),
+        page_header(
+            "Research question 3", "Violation rates across Pittsburgh neighborhoods",
+            "How violation rates differ between neighborhoods, and whether violation types cluster geographically "
+            "once inspection frequency is accounted for.",
+            aside=dcc.Link(["Methods", html.Span(className="icon icon-arrow")], href="/methods",
+                           className="link-arrow")),
         filters,
-        html.Div(id="q3-kpis", className="grid grid-kpi"),
+        html.Div(id="q3-kpis", className="card stat-strip"),
 
         html.Div(className="grid grid-main", children=[
-            html.Div(className="card", children=[
+            html.Section(className="card panel", children=[
                 html.Div(className="toolbar", children=[
-                    html.Div(className="search", children=dcc.Dropdown(
-                        id="q3-search", placeholder="Search a neighborhood…", clearable=True, searchable=True)),
-                    dcc.RadioItems(id="q3-level", className="radio-inline", value="neighborhood", inline=True,
+                    dcc.RadioItems(id="q3-mode", className="segmented", value="rate", inline=True, options=MODES),
+                    html.Div(className="spacer"),
+                    dcc.RadioItems(id="q3-level", className="segmented", value="neighborhood", inline=True,
                                    options=[{"label": "Neighborhoods", "value": "neighborhood"},
                                             {"label": "Areas", "value": "area"}]),
                 ]),
                 html.Div(className="toolbar", children=[
-                    dcc.RadioItems(id="q3-mode", className="radio-inline", value="rate", inline=True, options=MODES),
-                ]),
-                html.Div(className="toolbar", children=[
-                    html.Div(id="q3-category-wrap", style={"flex": "1 1 240px", "display": "none"},
+                    html.Div(className="grow", children=dcc.Dropdown(
+                        id="q3-search", placeholder="Search a neighborhood\u2026", clearable=True, searchable=True)),
+                    html.Div(id="q3-category-wrap", className="grow", style={"display": "none"},
                              children=dcc.Dropdown(id="q3-category", options=cats, value=cats[0], clearable=False)),
-                    html.Div(id="q3-hotvar-wrap", style={"flex": "1 1 240px", "display": "none"},
+                    html.Div(id="q3-hotvar-wrap", className="grow", style={"display": "none"},
                              children=dcc.Dropdown(
                                  id="q3-hotvar", clearable=False, value=HOT_RATE,
-                                 options=[{"label": "Hot spots of: overall violation rate", "value": HOT_RATE}]
-                                 + [{"label": f"Hot spots of: {c}", "value": c} for c in cats])),
-                    dcc.Checklist(id="q3-points", className="radio-inline",
-                                  options=[{"label": " Facility points", "value": "on"}], value=[]),
-                    html.Button("\u25B6 Play years", id="q3-play", className="btn play-btn", n_clicks=0,
-                                title="Step the map through one year at a time"),
+                                 options=[{"label": "Overall violation rate", "value": HOT_RATE}]
+                                 + [{"label": c, "value": c} for c in cats])),
+                    dcc.Checklist(id="q3-points", className="switch",
+                                  options=[{"label": "Facilities", "value": "on"}], value=[]),
+                    html.Button(PLAY_LABEL, id="q3-play", className="btn", n_clicks=0,
+                                title="Step through one year at a time"),
                     dcc.Interval(id="q3-tick", interval=1800, disabled=True),
                 ]),
-                dcc.Loading(type="dot", color=theme.SERIES[0], children=dcc.Graph(
-                    id="q3-map", config={**theme.GRAPH_CONFIG, "scrollZoom": True}, style={"height": "600px"})),
+                html.Div(className="map-frame", children=dcc.Loading(
+                    type="dot", color=theme.SERIES[0], children=dcc.Graph(
+                        id="q3-map", config={**theme.GRAPH_CONFIG, "scrollZoom": True}, style={"height": "600px"}))),
                 html.Div(id="q3-map-note", className="map-legend-note"),
             ]),
-            html.Div(className="card", id="q3-profile"),
+            html.Section(className="card panel", id="q3-profile"),
         ]),
 
-        html.Div(className="card", style={"marginBottom": "16px"}, children=[
-            section("Compare side by side",
-                    "Pick up to three neighborhoods or areas. Bars show each one's mix of violation types for the "
-                    "categories where they differ most; the grey tick is the city-wide share."),
-            html.Div(className="toolbar", children=[
-                html.Div(style={"flex": "1 1 420px"}, children=dcc.Dropdown(
-                    id="q3-compare", multi=True, placeholder="Choose up to 3…")),
-                html.Button("Downtown vs. Oakland", id="q3-quick", className="btn", n_clicks=0),
-            ]),
-            html.Div(id="q3-compare-out"),
-        ]),
+        panel("Compare", "Up to three neighborhoods or areas, on the violation types where they differ most. "
+              "The tick marks the city-wide share.",
+              actions=html.Button("Downtown vs. Oakland", id="q3-quick", className="btn", n_clicks=0),
+              children=[
+                  html.Div(className="toolbar", children=html.Div(className="grow", children=dcc.Dropdown(
+                      id="q3-compare", multi=True, placeholder="Choose two or three\u2026"))),
+                  html.Div(id="q3-compare-out"),
+              ]),
 
         html.Div(className="grid grid-2", children=[
-            html.Div(className="card", children=[
-                section("Accounting for inspection frequency",
-                        "Each dot is a neighborhood: its raw rate against how many inspections it had. Lines are "
-                        "the 95% and 99.8% limits around the city rate, widened for overdispersion (violations "
-                        "come in bunches). Small neighborhoods naturally scatter more, so only dots outside the "
-                        "funnel differ beyond chance."),
-                dcc.Graph(id="q3-funnel", config=theme.GRAPH_CONFIG, style={"height": "430px"}),
-            ]),
-            html.Div(className="card", children=[
-                section("Ranking", "Sorted by smoothed rate. Click a row to select it; click a header to re-sort."),
-                dash_table.DataTable(
-                    id="q3-table", sort_action="native", page_size=13, style_as_list_view=True,
-                    style_table={"overflowX": "auto"},
-                    style_data={"whiteSpace": "normal", "height": "auto"},
-                    style_header={"fontWeight": 600, "whiteSpace": "normal"},
-                    style_cell={"fontFamily": theme.FONT, "fontSize": 13, "padding": "6px 8px",
-                                "textAlign": "left", "border": "none"},
-                    style_cell_conditional=[{"if": {"column_type": "numeric"}, "textAlign": "right",
-                                             "fontVariantNumeric": "tabular-nums"}],
-                ),
-            ]),
+            panel("Rate against inspection volume",
+                  "Points outside the funnel differ from the city rate beyond chance.",
+                  dcc.Graph(id="q3-funnel", config=theme.GRAPH_CONFIG, style={"height": "440px"})),
+            panel("Ranking", "Sorted by smoothed rate. Select a row to open its profile.",
+                  actions=[html.Button("Download CSV", id="q3-download-btn", className="btn", n_clicks=0),
+                           dcc.Download(id="q3-download")],
+                  children=dash_table.DataTable(
+                      id="q3-table", sort_action="native", page_size=12, style_as_list_view=True,
+                      style_table={"overflowX": "auto"},
+                      style_data={"whiteSpace": "nowrap", "overflow": "hidden", "textOverflow": "ellipsis"},
+                      style_header={"whiteSpace": "nowrap"},
+                      style_cell={"fontFamily": theme.FONT, "fontSize": 13, "padding": "8px 7px",
+                                  "textAlign": "left", "border": "none"},
+                      style_cell_conditional=[{"if": {"column_type": "numeric"}, "textAlign": "right",
+                                               "fontVariantNumeric": "tabular-nums"},
+                                              {"if": {"column_id": "name"}, "maxWidth": "150px"},
+                                              {"if": {"column_id": "area"}, "maxWidth": "100px"},
+                                              {"if": {"column_id": "rank"}, "width": "30px", "color": theme.MUTED}],
+                  )),
         ]),
 
-        html.Div(className="card", style={"marginBottom": "16px"}, children=[
-            section("Which violation types cluster where?",
-                    "Location quotient: a neighborhood's share of a violation type divided by the city-wide share. "
-                    "Red = over-represented, blue = under-represented. Only differences that are statistically "
-                    "significant (|z| ≥ 2) are colored. Click a column to map that violation type."),
-            dcc.Graph(id="q3-heatmap", config=theme.GRAPH_CONFIG),
-        ]),
+        panel("Violation mix by neighborhood",
+              "Each violation type's share of a neighborhood's violations relative to the city-wide share. Only "
+              "significant differences are colored. Select a column to map it.",
+              dcc.Graph(id="q3-heatmap", config=theme.GRAPH_CONFIG)),
 
-        html.Div(className="card", style={"marginBottom": "16px"}, children=[
-            section("Do violation types cluster geographically?",
-                    "Moran's I for each violation type's share of a neighborhood's violations, using shared borders "
-                    "as neighbors. Above 0 = neighborhoods next to each other look alike (clustering). Blue bars are "
-                    "significant (permutation test, p < 0.05). Click a bar to map that type's hot spots."),
-            html.Div(id="q3-cluster-note", className="cluster-note"),
-            dcc.Graph(id="q3-moran", config=theme.GRAPH_CONFIG),
-        ]),
-
-        html.Details(className="card howto", style={"marginBottom": "16px"}, children=[
-            html.Summary("How to read this page"),
-            html.P([html.B("Smoothed rate. "), "Empirical-Bayes (gamma–Poisson) estimate. A neighborhood with "
-                    "thousands of inspections keeps its own rate; one with a handful is pulled toward the city "
-                    "average, so a lucky or unlucky few visits can't put it at the top of the map."]),
-            html.P([html.B("Routine only. "), "Complaint and follow-up inspections happen because something is "
-                    "already wrong, so including them inflates rates where problems are reported. The default "
-                    "uses routine (initial) inspections only."]),
-            html.P([html.B("Location quotient (LQ). "), "LQ = 2 means that violation type makes up twice as large a "
-                    "share of the neighborhood's violations as it does city-wide. Significance uses the adjusted "
-                    "standardized residual of the neighborhood × violation-type table."]),
-            html.P([html.B("Hot spots (LISA). "), "Local Moran's I compares each neighborhood with the average of the "
-                    "neighborhoods it borders. A hot spot is a high-rate neighborhood surrounded by high-rate "
-                    "neighbors; a cold spot is low surrounded by low. Significance comes from 999 random "
-                    "reshuffles of the neighbors (p < 0.05); with about 75 tests a few false positives are expected."]),
-            html.P([html.B("Coverage. "), "Only facilities inside City of Pittsburgh boundaries are included "
-                    "(about 11,000 of 30,000 county facilities). Counts use cited violations (rating V)."]),
-        ]),
+        panel("Which violation types cluster geographically?",
+              "Moran's I for each type's share of violations, with bordering neighborhoods as neighbors. "
+              "Highlighted bars are significant (p < 0.05). Select a bar to map its hot spots.",
+              [html.Div(id="q3-cluster-note", className="cluster-note"),
+               dcc.Graph(id="q3-moran", config=theme.GRAPH_CONFIG)]),
         dcc.Store(id="q3-selected"),
     ])
 
@@ -515,75 +488,74 @@ def _profile(level, f, r, m, cats, selected, dark=None, lisa_class=None):
     if selected is None or selected not in set(r.unit):
         ok = r[r.sufficient]
         sev = data.unit_severity(level, f)
-        tot_i = r.inspections.sum()
         return [
+            html.Div("Citywide", className="profile-kicker"),
             html.Div("City of Pittsburgh", className="profile-name"),
-            html.Div(f"All {len(r)} {unit_word}s · {data.MIN_INSPECTIONS}+ inspections needed for a rate",
-                     className="profile-area"),
+            html.Div(f"{len(r)} {unit_word}s", className="profile-area"),
             html.Div([html.Span(f"{m:.2f}", className="bignum"), html.Span(_rate_label(f), className="bignum-unit")]),
-            html.Div(className="mini-kpis", style={"marginTop": "12px"}, children=[
-                kpi(f"{unit_word.title()}s with enough data", f"{len(ok)} of {len(r)}"),
-                kpi("Inspections", fmt_int(tot_i)),
-                kpi("Above city (95%)", f"{(ok.flag == 'Above city').sum()}"),
-                kpi("Below city (95%)", f"{(ok.flag == 'Below city').sum()}"),
+            html.Div(className="mini-stats", children=[
+                stat("Inspections", fmt_int(r.inspections.sum())),
+                stat(f"{unit_word.title()}s rated", f"{len(ok)} of {len(r)}"),
+                stat("Above city", f"{(ok.flag == 'Above city').sum()}", "outside 95% limits"),
+                stat("Below city", f"{(ok.flag == 'Below city').sum()}", "outside 95% limits"),
             ]),
-            html.Div("Severity mix of violations", className="subhead"),
+            html.Div("Severity mix", className="subhead"),
             _severity_bar(sev, dark),
-            html.P(["Hover a ", unit_word, " for its numbers. ", html.B("Click"), " one, or use the search box, "
-                    "to open its profile here: how it compares with the city, which violation types stand out, "
-                    "and its trend over time."], className="hint", style={"marginTop": "12px"}),
+            html.P(f"Select a {unit_word} on the map, or search for one, to see how it compares with the city, "
+                   "which violation types stand out and how it has changed over time.",
+                   className="hint", style={"marginTop": "12px"}),
         ]
 
     row = r[r.unit == selected].iloc[0]
-    kids = [html.Div(row["name"], className="profile-name"),
+    kids = [html.Div(unit_word.title(), className="profile-kicker"),
+            html.Div(row["name"], className="profile-name"),
             html.Div(row.area if level == "neighborhood" else "Area group", className="profile-area")]
     chips = [_flag_chip(row.flag)]
     if row.sufficient:
-        chips.append(html.Span(f"#{int(row['rank'])} of {int(r.sufficient.sum())} by rate", className="chip chip-none"))
+        chips.append(html.Span(f"Rank {int(row['rank'])} of {int(r.sufficient.sum())}", className="chip chip-none"))
     if lisa_class in ("Hot spot", "Cold spot", "High among low", "Low among high"):
         warm = lisa_class.startswith(("Hot", "High"))
         chips.append(html.Span(lisa_class, className="chip " + ("chip-above" if warm else "chip-below"),
                                title="Local Moran's I on the violation rate, p < 0.05"))
-    kids.append(html.Div(chips, style={"marginBottom": "8px"}))
+    kids.append(html.Div(chips, className="chips"))
 
     if row.inspections == 0:
-        kids.append(html.Div(f"No inspections of city-assigned facilities match these filters.", className="hint"))
+        kids.append(html.Div("No inspections of city-assigned facilities match these filters.", className="hint"))
         return kids
 
     diff = (row.smoothed / m - 1) * 100 if m else 0
+    sign = "+" if diff >= 0 else "\u2212"
     kids += [
         html.Div([html.Span(f"{row.smoothed:.2f}", className="bignum"),
-                  html.Span(_rate_label(f) + " (smoothed)", className="bignum-unit")]),
-        html.Div(f"Raw {row.rate:.2f} (95% CI {row.ci_lo:.2f}–{row.ci_hi:.2f}) · City {m:.2f} · "
-                 f"{'+' if diff >= 0 else '−'}{abs(diff):.0f}% vs city", className="compare-line"),
-        html.Div(className="mini-kpis", children=[
-            kpi("Inspections", fmt_int(row.inspections)),
-            kpi("Facilities", fmt_int(len(data.unit_facilities(level, selected)))),
-            kpi("Inspections with a high-severity violation", f"{row.high_pct:.0f}%"),
-            kpi("Repeat violations", f"{row.repeat_pct:.0f}%" if row.repeat_pct == row.repeat_pct else "–",
-                "same type cited at the previous inspection"),
+                  html.Span(_rate_label(f), className="bignum-unit")]),
+        html.Div(f"{sign}{abs(diff):.0f}% vs. city ({m:.2f}) \u00b7 raw {row.rate:.2f}, "
+                 f"95% CI {row.ci_lo:.2f}\u2013{row.ci_hi:.2f}", className="compare-line"),
+        html.Div(className="mini-stats", children=[
+            stat("Inspections", fmt_int(row.inspections)),
+            stat("Facilities", fmt_int(len(data.unit_facilities(level, selected)))),
+            stat("High-severity", f"{row.high_pct:.0f}%", "of inspections"),
+            stat("Repeat violations", f"{row.repeat_pct:.0f}%" if row.repeat_pct == row.repeat_pct else "\u2013",
+                 "cited again next visit"),
         ]),
     ]
     if not row.sufficient:
         kids.append(html.Div(f"Fewer than {data.MIN_INSPECTIONS} inspections: treat these numbers as indicative only.",
                              className="hint"))
     kids += [html.Div("Violation types that stand out", className="subhead"),
-             html.Div("Share of this " + unit_word + "'s violations vs. city-wide (significant differences only)",
-                      className="hint"),
+             html.Div("Share of violations here vs. city-wide; significant differences only", className="hint"),
              _dumbbell(cats[cats.unit == selected], unit_word, dark),
              html.Div("Trend", className="subhead"),
-             html.Div("All years shown; shaded band = selected years", className="hint"),
+             html.Div("Shaded band marks the selected years", className="hint"),
              _trend(level, f, selected, unit_word, dark)]
     groups = data.unit_groups(level, f, selected).head(5)
     if len(groups):
-        kids += [html.Div("Facility mix (top 5 by inspections)", className="subhead"),
-                 html.Table(style={"width": "100%", "fontSize": "12.5px", "borderCollapse": "collapse"}, children=[
-                     html.Tr([html.Th("Group", style={"textAlign": "left", "color": theme.INK_2}),
-                              html.Th("Insp.", style={"textAlign": "right", "color": theme.INK_2}),
-                              html.Th("Rate", style={"textAlign": "right", "color": theme.INK_2})])] + [
-                     html.Tr([html.Td(g), html.Td(fmt_int(x.inspections), style={"textAlign": "right"}),
-                              html.Td(f"{x.rate:.2f}", style={"textAlign": "right"})])
-                     for g, x in groups.iterrows()])]
+        kids += [html.Div("Facility mix", className="subhead"),
+                 html.Table(className="mini-table", children=[
+                     html.Thead(html.Tr([html.Th("Group"), html.Th("Inspections", className="r"),
+                                         html.Th("Rate", className="r")])),
+                     html.Tbody([html.Tr([html.Td(g), html.Td(fmt_int(x.inspections), className="r"),
+                                          html.Td(f"{x.rate:.2f}", className="r")])
+                                 for g, x in groups.iterrows()])])]
     return kids
 
 
@@ -595,11 +567,10 @@ def _table(level, r, f):
     if level == "neighborhood":
         cols.append({"name": "Area", "id": "area"})
     cols += [{"name": "Inspections", "id": "inspections", "type": "numeric", "format": {"specifier": ","}},
-             {"name": "Smoothed", "id": "smoothed", "type": "numeric", "format": {"specifier": ".2f"}},
-             {"name": "Raw", "id": "rate", "type": "numeric", "format": {"specifier": ".2f"}},
+             {"name": "Rate", "id": "smoothed", "type": "numeric", "format": {"specifier": ".2f"}},
              {"name": "95% CI", "id": "ci"},
-             {"name": "High-sev %", "id": "high_pct", "type": "numeric", "format": {"specifier": ".0f"}},
-             {"name": "vs city", "id": "flag"}]
+             {"name": "High sev.", "id": "high_pct", "type": "numeric", "format": {"specifier": ".0f"}},
+             {"name": "Vs. city", "id": "flag"}]
     out = d[["unit", "rank", "name", "area", "inspections", "smoothed", "rate", "ci", "high_pct", "flag"]]
     out = out.replace({np.nan: None})
     return out.to_dict("records"), cols
@@ -626,11 +597,10 @@ def _level_controls(level, _quick):
 
 @callback(Output("q3-category-wrap", "style"), Output("q3-hotvar-wrap", "style"), Input("q3-mode", "value"))
 def _toggle_dropdowns(mode):
-    show, hide = {"flex": "1 1 240px"}, {"flex": "1 1 240px", "display": "none"}
+    show, hide = {}, {"display": "none"}
     return (show if mode == "category" else hide), (show if mode == "hotspots" else hide)
 
 
-PLAY, STOP = "\u25B6 Play years", "\u25A0 Stop"
 
 
 @callback(
@@ -642,11 +612,11 @@ def _play(_n, _tick, years, stopped):
     lo, hi = data.year_bounds()
     if ctx.triggered_id == "q3-play":
         if stopped:                                  # start from the first year
-            return [lo, lo], False, STOP
-        return [lo, hi], True, PLAY                  # stop: back to the full range
+            return [lo, lo], False, STOP_LABEL
+        return [lo, hi], True, PLAY_LABEL            # stop: back to the full range
     y = (years or [lo, lo])[0] + 1
     if y > hi:
-        return [lo, hi], True, PLAY
+        return [lo, hi], True, PLAY_LABEL
     return [y, y], no_update, no_update
 
 
@@ -722,17 +692,17 @@ def _render(years, routine, severity, groups, level, mode, category, hotvar, poi
     if len(ok):
         hi_row, lo_row = ok.loc[ok.smoothed.idxmax()], ok.loc[ok.smoothed.idxmin()]
         kpis = [
-            kpi("City-wide rate", f"{m:.2f}", _rate_label(f)),
-            kpi(f"{unit_word.title()}s with enough data", f"{len(ok)} of {len(r)}",
-                f"≥ {data.MIN_INSPECTIONS} inspections in these filters"),
-            kpi("Highest (smoothed)", hi_row["name"], f"{hi_row.smoothed:.2f} per inspection"),
-            kpi("Lowest (smoothed)", lo_row["name"], f"{lo_row.smoothed:.2f} per inspection"),
-            kpi("Spread", f"{hi_row.smoothed / lo_row.smoothed:.1f}×" if lo_row.smoothed else "–",
-                f"{(ok.flag != 'Within range').sum()} of {len(ok)} differ from city beyond chance"),
+            stat("City rate", f"{m:.2f}", _rate_label(f)),
+            stat("Highest", hi_row["name"], f"{hi_row.smoothed:.2f} per inspection"),
+            stat("Lowest", lo_row["name"], f"{lo_row.smoothed:.2f} per inspection"),
+            stat("Highest vs. lowest", f"{hi_row.smoothed / lo_row.smoothed:.1f}\u00d7" if lo_row.smoothed else "\u2013",
+                 f"{(ok.flag != 'Within range').sum()} of {len(ok)} differ beyond chance"),
+            stat(f"{unit_word.title()}s rated", f"{len(ok)} of {len(r)}",
+                 f"{data.MIN_INSPECTIONS}+ inspections needed"),
         ]
     else:
-        kpis = [kpi("City-wide rate", f"{m:.2f}" if m else "–", _rate_label(f)),
-                kpi("Not enough data", "–", "Widen the filters")]
+        kpis = [stat("City rate", f"{m:.2f}" if m else "\u2013", _rate_label(f)),
+                stat("Not enough data", "\u2013", "Widen the filters")]
 
     fig_map = _map_figure(level, f, r, m, mode, category, cats, selected, bool(points), hotvar or HOT_RATE)
     lisa_rate, gi, gp = data.lisa_rates(level, f)
@@ -740,7 +710,7 @@ def _render(years, routine, severity, groups, level, mode, category, hotvar, poi
     if mode == "hotspots":
         what = "overall violation rate" if (hotvar or HOT_RATE) == HOT_RATE else f"share of {hotvar}"
         note = html.Div([
-            f"Local clusters of the {what} among {unit_word}s with enough data (p < 0.05). ",
+            f"Local clusters of the {what} (LISA, p < 0.05).",
             html.Div(className="legend-swatches", children=[
                 html.Span([html.Span(className="sw", style={"background": theme.c(LISA_COLORS[k], dark)}), k])
                 for k in data.LISA_CLASSES] + [
@@ -748,13 +718,14 @@ def _render(years, routine, severity, groups, level, mode, category, hotvar, poi
                            "Insufficient data"])]),
         ])
     elif mode == "category":
-        note = (f"Color: how much more (red) or less (blue) of {unit_word}s' violations are “{category}” "
-                f"compared with the city-wide share. Grey = fewer than {data.MIN_INSPECTIONS} inspections.")
+        note = (f"Share of violations that are \u201c{category}\u201d, relative to the city-wide share. "
+                f"Grey: fewer than {data.MIN_INSPECTIONS} inspections.")
     elif mode == "high":
-        note = f"Color: share of inspections with at least one high-severity violation. Grey = insufficient data."
+        note = (f"Share of inspections with at least one high-severity violation. "
+                f"Grey: fewer than {data.MIN_INSPECTIONS} inspections.")
     else:
-        note = (f"Color: smoothed {_rate_label(f)}. Grey = fewer than {data.MIN_INSPECTIONS} inspections. "
-                "Scroll to zoom; click to select.")
+        note = (f"Smoothed {_rate_label(f)}. Grey: fewer than {data.MIN_INSPECTIONS} inspections. "
+                "Scroll to zoom; select a neighborhood for its profile.")
 
     rows, cols = _table(level, r, f)
     sel_name = r.loc[r.unit == selected, "name"]
@@ -797,14 +768,13 @@ def _compare(years, routine, severity, groups, chosen, dark, level):
     cards = []
     for i, u in enumerate(chosen):
         row = r.loc[u]
-        cards.append(html.Div(className="card", style={"borderTop": f"4px solid {theme.c(theme.SERIES[i], dark)}"},
-                              children=[
-            html.Div(row["name"], style={"fontWeight": 700, "fontSize": "15px"}),
-            html.Div([html.Span(f"{row.smoothed:.2f}" if row.inspections else "–", className="kpi-value"),
-                      html.Span(" per inspection (smoothed)", className="kpi-note")]),
-            html.Div(f"{fmt_int(row.inspections)} inspections · {row.high_pct:.0f}% with high-severity"
-                     if row.inspections else "No inspections in these filters", className="kpi-note"),
-            html.Div(_flag_chip(row.flag), style={"marginTop": "6px"}),
+        cards.append(html.Div(className="card compare-card", children=[
+            html.Div([html.Span(className="dot", style={"background": theme.c(theme.SERIES[i], dark)}), row["name"]],
+                     className="compare-name"),
+            stat("Smoothed rate", f"{row.smoothed:.2f}" if row.inspections else "\u2013",
+                 f"{fmt_int(row.inspections)} inspections \u00b7 {row.high_pct:.0f}% high-severity"
+                 if row.inspections else "No inspections in these filters"),
+            html.Div(_flag_chip(row.flag), style={"marginTop": "8px"}),
         ]))
 
     c = cats[cats.unit.isin(chosen)]
@@ -825,9 +795,25 @@ def _compare(years, routine, severity, groups, chosen, dark, level):
                              marker=dict(symbol="line-ns", size=16, line=dict(color=theme.INK_2, width=2.5)),
                              hovertemplate="City-wide: %{x:.1f}%<extra></extra>"))
     fig.update_layout(barmode="group", height=110 + 34 * len(top) * (0.6 + 0.25 * len(chosen)), bargap=0.3,
-                      bargroupgap=0.08, xaxis=dict(ticksuffix="%", title="Share of the area's violations"),
+                      bargroupgap=0.08, xaxis=dict(ticksuffix="%", title="Share of violations"),
                       yaxis=dict(showgrid=False), margin=dict(l=8, r=8, t=36, b=8))
     return html.Div([
         html.Div(cards, className="grid grid-3" if len(chosen) == 3 else "grid grid-2"),
         dcc.Graph(figure=theme.themed(fig, dark), config=theme.GRAPH_CONFIG),
     ])
+
+
+@callback(Output("q3-download", "data"), Input("q3-download-btn", "n_clicks"), *FILTER_INPUTS,
+          State("q3-level", "value"), prevent_initial_call=True)
+def _download(_n, years, routine, severity, groups, level):
+    f = data.Filters.from_inputs(years, routine, severity, groups)
+    r, _ = data.unit_rates(level, f)
+    cols = {"rank": "rank", "name": level, "area": "area", "inspections": "inspections", "violations": "violations",
+            "rate": "raw_rate", "smoothed": "smoothed_rate", "ci_lo": "ci95_low", "ci_hi": "ci95_high",
+            "high_pct": "high_severity_pct", "repeat_pct": "repeat_pct", "flag": "vs_city"}
+    if level == "area":
+        cols.pop("area")
+    out = r[[c for c in cols if c in r.columns]].rename(columns=cols).sort_values("rank", na_position="last")
+    out = out.round(3).astype({c: "Int64" for c in ("rank", "inspections", "violations") if c in out.columns})
+    lo, hi = f.years
+    return dcc.send_data_frame(out.to_csv, f"pgh_{level}_violation_rates_{lo}-{hi}.csv", index=False)

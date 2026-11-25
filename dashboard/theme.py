@@ -7,7 +7,7 @@ categorical = fixed slot order, never cycled; severity = ordinal blue ramp.
 import plotly.graph_objects as go
 import plotly.io as pio
 
-FONT = 'system-ui, -apple-system, "Segoe UI", sans-serif'
+FONT = '"Inter", system-ui, -apple-system, "Segoe UI", sans-serif'
 
 SURFACE = "#fcfcfb"
 PAGE = "#f9f9f7"
@@ -55,6 +55,7 @@ pio.templates["pgh"] = go.layout.Template(
         legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0,
                     font=dict(color=INK_2), bgcolor="rgba(0,0,0,0)"),
         bargap=0.25,
+        modebar=dict(bgcolor="rgba(0,0,0,0)", color=AXIS, activecolor=INK_2),
     )
 )
 pio.templates.default = "pgh"
