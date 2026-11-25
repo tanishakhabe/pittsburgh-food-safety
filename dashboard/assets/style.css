@@ -197,7 +197,12 @@ p.panel-sub { color: var(--muted); font-size: 13px; margin: 3px 0 0; line-height
 .link-arrow { display: inline-flex; align-items: center; gap: 6px; font-weight: 500; font-size: 13.5px; }
 
 /* ---------- Q3 map & profile ---------- */
-.map-frame { border-radius: var(--radius-sm); overflow: hidden; border: 1px solid var(--grid); }
+.map-frame { position: relative; border-radius: var(--radius-sm); overflow: hidden; border: 1px solid var(--grid); }
+.year-badge { position: absolute; top: 12px; right: 12px; z-index: 5; padding: 8px 14px; text-align: right;
+  border-radius: var(--radius-sm); background: color-mix(in srgb, var(--surface) 92%, transparent);
+  border: 1px solid var(--grid); box-shadow: var(--shadow); pointer-events: none; }
+.yb-year { font-size: 24px; font-weight: 650; letter-spacing: -0.02em; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.yb-city { color: var(--muted); font-size: 12px; margin-top: 2px; }
 .map-legend-note { color: var(--muted); font-size: 12.5px; margin-top: 10px; line-height: 1.5; }
 .legend-swatches { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12.5px; color: var(--ink-2); margin-top: 6px; }
 .legend-swatches span.sw { display: inline-block; width: 11px; height: 11px; border-radius: 3px; margin-right: 6px;

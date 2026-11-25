@@ -8,13 +8,14 @@ searching, clicking a funnel dot, a table row or a heatmap row selects that unit
 """
 from __future__ import annotations
 
+import dataclasses
 import math
 
 import dash
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
-from dash import Input, Output, State, callback, ctx, dash_table, dcc, html, no_update
+from dash import Input, Output, State, callback, clientside_callback, ctx, dash_table, dcc, html, no_update
 
 from dashboard import data, theme
 from dashboard.components import filter_bar, fmt_int, page_header, panel, stat
@@ -31,6 +32,7 @@ MODES = [{"label": "Violation rate", "value": "rate"},
          {"label": "Violation type", "value": "category"},
          {"label": "Hot spots", "value": "hotspots"}]
 HOT_RATE = "__rate__"
+PLAY_INTERVAL_MS = 1400   # time on each year; the color blend takes ~45% of it
 PLAY_LABEL = [html.Span(className="icon icon-play"), "Play years"]
 STOP_LABEL = [html.Span(className="icon icon-stop"), "Stop"]
 LISA_COLORS = {"Hot spot": theme.ABOVE, "Cold spot": theme.BELOW, "High among low": "#ee8f8b",
@@ -82,11 +84,17 @@ def layout(**_):
                                   options=[{"label": "Facilities", "value": "on"}], value=[]),
                     html.Button(PLAY_LABEL, id="q3-play", className="btn", n_clicks=0,
                                 title="Step through one year at a time"),
-                    dcc.Interval(id="q3-tick", interval=1800, disabled=True),
+                    dcc.Interval(id="q3-tick", interval=PLAY_INTERVAL_MS, disabled=True),
+                    dcc.Store(id="q3-playing", data=False), dcc.Store(id="q3-frames"),
+                    dcc.Store(id="q3-frame-i"), dcc.Store(id="q3-play-end"),
                 ]),
-                html.Div(className="map-frame", children=dcc.Loading(
-                    type="dot", color=theme.SERIES[0], children=dcc.Graph(
-                        id="q3-map", config={**theme.GRAPH_CONFIG, "scrollZoom": True}, style={"height": "600px"}))),
+                html.Div(className="map-frame", children=[dcc.Loading(
+                    type="dot", color=theme.SERIES[0], delay_show=400, children=dcc.Graph(
+                        id="q3-map", config={**theme.GRAPH_CONFIG, "scrollZoom": True}, style={"height": "600px"})),
+                    html.Div(id="q3-year-badge", className="year-badge", style={"display": "none"}, children=[
+                        html.Div(id="q3-badge-year", className="yb-year"),
+                        html.Div(id="q3-badge-city", className="yb-city")]),
+                ]),
                 html.Div(id="q3-map-note", className="map-legend-note"),
             ]),
             html.Section(className="card panel", id="q3-profile"),
@@ -601,21 +609,159 @@ def _toggle_dropdowns(mode):
 
 
 
+# ---------------------------------------------------------------------------
+# Year playback. Every year's values are computed once when Play is pressed and
+# sent to the browser, which then only recolors the map (Plotly.restyle with a
+# short blend between years). Nothing else on the page re-renders, the map is not
+# reloaded, and the color scale is fixed across years so they can be compared.
+# ---------------------------------------------------------------------------
+LISA_INDEX = {"Cold spot": 0, "Low among high": 1, "Not significant": 2, "High among low": 3, "Hot spot": 4}
+
+
+def _fmt(v, spec):
+    return "\u2013" if v is None or v != v else format(v, spec)
+
+
+def _playback(level, f, mode, category, hotvar, selected, dark):
+    lo, hi = f.years if f.years[1] > f.years[0] else data.year_bounds()
+    u = data.units(level).set_index("unit")
+    locs = u.index.tolist()
+    frames = []
+    for y in range(lo, hi + 1):
+        fy = dataclasses.replace(f, years=(y, y))
+        r, m = data.unit_rates(level, fy)
+        r = r.set_index("unit").reindex(locs)
+        ok = r.sufficient.fillna(False).astype(bool)
+        n = r.inspections.fillna(0).astype(int)
+        if mode == "category":
+            cats = data.unit_categories(level, fy)
+            c = cats[cats.violation_category == category].set_index("unit").reindex(locs)
+            val = np.clip(np.log2(c.lq.replace(0, np.nan).fillna(2 ** -LQ_CLIP)), -LQ_CLIP, LQ_CLIP)
+            city = float(c.city_share.dropna().iloc[0] * 100) if c.city_share.notna().any() else np.nan
+            detail = [f"{_fmt(sh * 100, '.1f')}% of violations vs {_fmt(city, '.1f')}% city-wide"
+                      for sh in c.share]
+        elif mode == "hotspots":
+            lisa = data.lisa_rates(level, fy)[0] if hotvar == HOT_RATE else data.lisa_category(level, fy, hotvar)[0]
+            cls = lisa.set_index("unit").lisa_class.reindex(locs).fillna("Not significant")
+            val = cls.map(LISA_INDEX).astype(float)
+            detail = cls.tolist()
+        else:
+            col = "smoothed" if mode == "rate" else "high_pct"
+            val = r[col]
+            detail = ([f"<b>{_fmt(v, '.2f')}</b> violations per inspection" for v in val] if mode == "rate"
+                      else [f"<b>{_fmt(v, '.0f')}%</b> of inspections with a high-severity violation" for v in val])
+        z = [float(v) if k and v == v else None for v, k in zip(val, ok)]
+        text = [f"<b>{u.at[k, 'name']}</b><br>{y}: {d}<br>{ni:,} inspections" for k, d, ni in zip(locs, detail, n)]
+        frames.append({"year": y, "z": z, "text": text, "city": round(m, 2) if m == m else None})
+
+    # One color scale for the whole playback
+    if mode == "category":
+        zmin, zmax, scale = -LQ_CLIP, LQ_CLIP, theme.DIVERGING
+        bar = dict(title=dict(text="vs city share", side="top"), tickvals=[-1.5, -1, 0, 1, 1.5],
+                   ticktext=["0.35\u00d7", "0.5\u00d7", "same", "2\u00d7", "2.8\u00d7"])
+    elif mode == "hotspots":
+        order = sorted(LISA_INDEX, key=LISA_INDEX.get)
+        zmin, zmax, scale, bar = 0, 4, [], None
+        for i, k in enumerate(order):
+            scale += [[max(0, (i - 0.5) / 4), LISA_COLORS[k]], [min(1, (i + 0.5) / 4), LISA_COLORS[k]]]
+    else:
+        allv = np.array([v for fr in frames for v in fr["z"] if v is not None])
+        zmin, zmax = (np.percentile(allv, [2, 98]) if len(allv) else (0, 1))
+        scale = theme.SEQUENTIAL
+        bar = dict(title=dict(text="Violations per<br>inspection" if mode == "rate" else "% inspections w/<br>high-severity",
+                              side="top"), tickformat=".1f" if mode == "rate" else ".0f")
+
+    gj = data.geojson(level)
+    fig = go.Figure()
+    fig.add_trace(go.Choroplethmap(      # grey base: shows wherever a year has too few inspections
+        geojson=gj, locations=locs, z=np.zeros(len(locs)), showscale=False,
+        colorscale=[[0, theme.NO_DATA], [1, theme.NO_DATA]],
+        marker=dict(line=dict(color=theme.SURFACE, width=0.8), opacity=0.75),
+        text=[f"<b>{nm}</b><br>Too few inspections this year" for nm in u.name], hovertemplate="%{text}<extra></extra>",
+        name=""))
+    fig.add_trace(go.Choroplethmap(
+        geojson=gj, locations=locs, z=frames[0]["z"], zmin=float(zmin), zmax=float(zmax), colorscale=scale,
+        showscale=bar is not None, marker=dict(line=dict(color=theme.SURFACE, width=0.8), opacity=0.9),
+        text=frames[0]["text"], hovertemplate="%{text}<extra></extra>", name="",
+        colorbar=dict(thickness=10, len=0.45, x=0.01, y=0.98, xanchor="left", yanchor="top",
+                      bgcolor="rgba(252,252,251,0.9)", **(bar or {}))))
+    if selected is not None:
+        fig.add_trace(go.Choroplethmap(
+            geojson=gj, locations=[selected], z=[0], showscale=False, hoverinfo="skip",
+            colorscale=[[0, "rgba(0,0,0,0)"], [1, "rgba(0,0,0,0)"]],
+            marker=dict(line=dict(color=theme.INK, width=3)), name=""))
+    center, zoom = _view(level, selected)
+    fig.update_layout(
+        map=dict(style="carto-positron", center=center, zoom=zoom),
+        margin=dict(l=0, r=0, t=0, b=0), uirevision=f"{level}-{selected}", showlegend=False,
+    )
+    for fr in frames:
+        fr["city_label"] = f"City {fr['city']:.2f}" if fr["city"] is not None else ""
+    return theme.themed(fig, dark), {"frames": frames, "blend": mode != "hotspots",
+                                     "blend_ms": int(PLAY_INTERVAL_MS * 0.45)}
+
+
 @callback(
-    Output("q3-years", "value"), Output("q3-tick", "disabled"), Output("q3-play", "children"),
-    Input("q3-play", "n_clicks"), Input("q3-tick", "n_intervals"),
-    State("q3-years", "value"), State("q3-tick", "disabled"), prevent_initial_call=True,
+    Output("q3-map", "figure", allow_duplicate=True), Output("q3-frames", "data"), Output("q3-frame-i", "data"),
+    Output("q3-playing", "data"), Output("q3-tick", "disabled"), Output("q3-play", "children"),
+    Output("q3-map-note", "children", allow_duplicate=True), Output("q3-year-badge", "style"),
+    Output("q3-badge-year", "children", allow_duplicate=True), Output("q3-badge-city", "children", allow_duplicate=True),
+    Input("q3-play", "n_clicks"), Input("q3-play-end", "data"),
+    *FILTER_INPUTS, Input("q3-level", "value"), Input("q3-mode", "value"), Input("q3-category", "value"),
+    Input("q3-hotvar", "value"), Input("q3-selected", "data"), Input("theme", "data"),
+    State("q3-playing", "data"), prevent_initial_call=True,
 )
-def _play(_n, _tick, years, stopped):
-    lo, hi = data.year_bounds()
-    if ctx.triggered_id == "q3-play":
-        if stopped:                                  # start from the first year
-            return [lo, lo], False, STOP_LABEL
-        return [lo, hi], True, PLAY_LABEL            # stop: back to the full range
-    y = (years or [lo, lo])[0] + 1
-    if y > hi:
-        return [lo, hi], True, PLAY_LABEL
-    return [y, y], no_update, no_update
+def _play(_n, _end, years, routine, severity, groups, level, mode, category, hotvar, selected, dark, playing):
+    stop = (None, None, False, True, PLAY_LABEL, no_update, {"display": "none"}, "", "")
+    if ctx.triggered_id != "q3-play":
+        # playback finished, or a control changed mid-playback: hand the map back to _render
+        return (no_update, *stop) if playing else (no_update,) * 10
+    if playing:
+        return (no_update, *stop)
+    f = data.Filters.from_inputs(years, routine, severity, groups)
+    fig, frames = _playback(level, f, mode, category, hotvar or HOT_RATE, selected, dark)
+    first, last = frames["frames"][0]["year"], frames["frames"][-1]["year"]
+    note = (f"Playing {first}\u2013{last}, one year at a time, on a fixed color scale so years can be compared. "
+            f"Grey: fewer than {data.MIN_INSPECTIONS} inspections that year. Other panels keep the selected years.")
+    fr0 = frames["frames"][0]
+    return fig, frames, 0, True, False, STOP_LABEL, note, {}, str(fr0["year"]), fr0["city_label"]
+
+
+# Browser side: advance one year per tick by recoloring the existing map.
+clientside_callback(
+    """
+    function(n, frames, i) {
+        const nu = window.dash_clientside.no_update;
+        if (!frames || i === null || i === undefined) { return [nu, nu, nu, nu]; }
+        const next = i + 1, list = frames.frames;
+        if (next >= list.length) { return [nu, Date.now(), nu, nu]; }  // done: server restores the map
+        const gd = document.querySelector('#q3-map .js-plotly-plot');
+        const a = list[i].z, b = list[next].z, fr = list[next];
+        const out = [next, nu, String(fr.year), fr.city_label];
+        if (!gd || !window.Plotly) { return out; }
+        if (!frames.blend) {
+            Plotly.restyle(gd, {z: [b], text: [fr.text]}, [1]);
+            return out;
+        }
+        // Blend colors where both years have data; units gaining/losing data switch at the end
+        const both = a.map((v, k) => v !== null && b[k] !== null);
+        const t0 = performance.now(), dur = frames.blend_ms;
+        if (gd._q3raf) { cancelAnimationFrame(gd._q3raf); }
+        const step = (now) => {
+            const t = Math.min(1, (now - t0) / dur), e = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+            const z = t < 1 ? a.map((v, k) => both[k] ? v + (b[k] - v) * e : v) : b;
+            Plotly.restyle(gd, t < 1 ? {z: [z]} : {z: [b], text: [fr.text]}, [1]);
+            if (t < 1) { gd._q3raf = requestAnimationFrame(step); }
+        };
+        gd._q3raf = requestAnimationFrame(step);
+        return out;
+    }
+    """,
+    Output("q3-frame-i", "data", allow_duplicate=True), Output("q3-play-end", "data"),
+    Output("q3-badge-year", "children", allow_duplicate=True), Output("q3-badge-city", "children", allow_duplicate=True),
+    Input("q3-tick", "n_intervals"), State("q3-frames", "data"), State("q3-frame-i", "data"),
+    prevent_initial_call=True,
+)
 
 
 @callback(
@@ -674,8 +820,9 @@ def _select(map_click, search, cell, funnel_click, heat_click, level, viewport, 
     Output("q3-moran", "figure"), Output("q3-cluster-note", "children"),
     *FILTER_INPUTS, Input("q3-level", "value"), Input("q3-mode", "value"), Input("q3-category", "value"),
     Input("q3-hotvar", "value"), Input("q3-points", "value"), Input("q3-selected", "data"), Input("theme", "data"),
+    Input("q3-playing", "data"),
 )
-def _render(years, routine, severity, groups, level, mode, category, hotvar, points, selected, dark):
+def _render(years, routine, severity, groups, level, mode, category, hotvar, points, selected, dark, playing):
     try:
         f = data.Filters.from_inputs(years, routine, severity, groups)
         r, m = data.unit_rates(level, f)
@@ -740,7 +887,11 @@ def _render(years, routine, severity, groups, level, mode, category, hotvar, poi
 
     cm = data.category_moran(level, f)
     T = lambda fig: theme.themed(fig, dark)  # noqa: E731
-    return (kpis, T(fig_map), note,
+    if playing:   # the playback callback owns the map and its note
+        fig_map, note = no_update, no_update
+    else:
+        fig_map = T(fig_map)
+    return (kpis, fig_map, note,
             _profile(level, f, r, m, cats, selected, dark, lisa_sel.iloc[0] if len(lisa_sel) else None),
             T(_funnel_figure(r, m, selected, f)), rows, cols, style, T(_heatmap_figure(level, r, cats, selected)),
             T(_moran_figure(cm)), _cluster_note(cm, gi, gp, lisa_rate, level))
