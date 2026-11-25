@@ -68,6 +68,26 @@ Because each run rebuilds shared tables, **post in the group chat before running
 3. Notebooks merge badly. Agree who is editing which section, and **clear all outputs before committing** (VS Code: "Clear All Outputs") unless you're committing a final run on purpose.
 4. Push and open a pull request.
 
+## Dashboard
+
+Plan and design: [`docs/DASHBOARD_PLAN.md`](docs/DASHBOARD_PLAN.md).
+
+```bash
+pip install -r requirements.txt
+python serving/build_serving.py   # rebuilds the serving schema + map files (tell the group first)
+python -m dashboard.app           # http://127.0.0.1:8050   (DASH_DEBUG=1 for hot reload)
+```
+
+| Path | What |
+|---|---|
+| `serving/*.sql` | `staging` → `serving`: shared dims/facts (`00_`), then one mart file per research question |
+| `serving/category_groups.csv`, `serving/area_groups.csv` | Reviewed mappings: facility category → group (Q2), neighborhood → named area (Q3) |
+| `dashboard/db.py` | The only module that touches credentials; read-only sessions |
+| `dashboard/data.py` | Cached loaders + shared stats (smoothed rates, location quotients) |
+| `dashboard/pages/` | One file per page: `overview`, `q1_violations`, `q2_facility_types`, `q3_neighborhoods` |
+
+The dashboard reads only the `serving` schema and only sends aggregates to the browser.
+
 ## Known source quirks
 
 - WPRDC CSV dumps end the header line with CRLF but data rows with LF. The loader reads the header itself so `COPY` doesn't reject the file.
