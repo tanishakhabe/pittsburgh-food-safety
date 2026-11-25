@@ -60,8 +60,8 @@ pio.templates["pgh"] = go.layout.Template(
 )
 pio.templates.default = "pgh"
 
-GRAPH_CONFIG = {"displaylogo": False, "modeBarButtonsToRemove": ["lasso2d", "select2d", "autoScale2d"],
-                "toImageButtonOptions": {"scale": 2}}
+# No "save as PNG" button: the dashboard never downloads files.
+GRAPH_CONFIG = {"displaylogo": False, "modeBarButtonsToRemove": ["toImage", "lasso2d", "select2d", "autoScale2d"]}
 
 
 # ---------------------------------------------------------------------------

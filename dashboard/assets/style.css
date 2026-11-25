@@ -272,7 +272,6 @@ p.panel-sub { color: var(--muted); font-size: 13px; margin: 3px 0 0; line-height
 .dash-table-container .previous-next-container button { color: var(--ink-2); background: transparent; border: none; }
 .dash-table-container .previous-next-container .current-page, .dash-table-container .previous-next-container input {
   color: var(--ink) !important; background: transparent !important; }
-.dash-table-container .export { display: none; }   /* replaced by the Download CSV button */
 
 /* ---------- Plotly ---------- */
 .js-plotly-plot .plotly .modebar-group { background: transparent !important; }

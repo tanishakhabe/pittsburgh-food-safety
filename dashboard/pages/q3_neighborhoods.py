@@ -106,8 +106,6 @@ def layout(**_):
                   "Points outside the funnel differ from the city rate beyond chance.",
                   dcc.Graph(id="q3-funnel", config=theme.GRAPH_CONFIG, style={"height": "440px"})),
             panel("Ranking", "Sorted by smoothed rate. Select a row to open its profile.",
-                  actions=[html.Button("Download CSV", id="q3-download-btn", className="btn", n_clicks=0),
-                           dcc.Download(id="q3-download")],
                   children=dash_table.DataTable(
                       id="q3-table", sort_action="native", page_size=12, style_as_list_view=True,
                       style_table={"overflowX": "auto"},
@@ -802,18 +800,3 @@ def _compare(years, routine, severity, groups, chosen, dark, level):
         dcc.Graph(figure=theme.themed(fig, dark), config=theme.GRAPH_CONFIG),
     ])
 
-
-@callback(Output("q3-download", "data"), Input("q3-download-btn", "n_clicks"), *FILTER_INPUTS,
-          State("q3-level", "value"), prevent_initial_call=True)
-def _download(_n, years, routine, severity, groups, level):
-    f = data.Filters.from_inputs(years, routine, severity, groups)
-    r, _ = data.unit_rates(level, f)
-    cols = {"rank": "rank", "name": level, "area": "area", "inspections": "inspections", "violations": "violations",
-            "rate": "raw_rate", "smoothed": "smoothed_rate", "ci_lo": "ci95_low", "ci_hi": "ci95_high",
-            "high_pct": "high_severity_pct", "repeat_pct": "repeat_pct", "flag": "vs_city"}
-    if level == "area":
-        cols.pop("area")
-    out = r[[c for c in cols if c in r.columns]].rename(columns=cols).sort_values("rank", na_position="last")
-    out = out.round(3).astype({c: "Int64" for c in ("rank", "inspections", "violations") if c in out.columns})
-    lo, hi = f.years
-    return dcc.send_data_frame(out.to_csv, f"pgh_{level}_violation_rates_{lo}-{hi}.csv", index=False)
