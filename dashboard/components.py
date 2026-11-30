@@ -66,10 +66,11 @@ def fmt_int(x) -> str:
     return "–" if x is None or x != x else f"{int(x):,}"
 
 
-def filter_bar(prefix: str):
+def filter_bar(prefix: str, extra=None):
     """Global filter row. Component ids: {prefix}-years, -routine, -severity, -groups.
 
     Read them in a callback with data.Filters.from_inputs(years, routine, severity, groups).
+    `extra` is an optional list of page-specific .filter elements appended to the row.
     """
     lo, hi = data.year_bounds()
     return html.Div(className="card filterbar", children=[
@@ -95,4 +96,5 @@ def filter_bar(prefix: str):
             dcc.Dropdown(id=f"{prefix}-groups", multi=True, placeholder="All facility groups",
                          options=data.category_groups()),
         ]),
+        *(extra or []),
     ])

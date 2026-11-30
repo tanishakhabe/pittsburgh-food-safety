@@ -38,7 +38,11 @@ STOP_LABEL = [html.Span(className="icon icon-stop"), "Stop"]
 LISA_COLORS = {"Hot spot": theme.ABOVE, "Cold spot": theme.BELOW, "High among low": "#ee8f8b",
                "Low among high": theme.BLUE[300], "Not significant": theme.DIV_NEUTRAL}
 FAC_SCALE = [[0.0, "#fde3d6"], [0.5, "#eb6834"], [1.0, "#8f3410"]]   # 2nd sequential context = orange
-LQ_CLIP = 1.5   # log2 scale: ±1.5 ≈ 0.35× … 2.8× the city share
+LQ_CLIP = 1.5   # log2 scale: ±1.5 ≈ 0.35× … 2.8× the city value
+RATIO_TICKS = dict(tickvals=[-1.5, -1, 0, 1, 1.5], ticktext=["0.35×", "0.5×", "same", "2×", "2.8×"])
+MEASURE_OPTIONS = [{"label": "Share of violations", "value": "share"},
+                   {"label": "Per inspection", "value": "rate"}]
+FDR_NOTE = f"FDR q < {data.FDR_ALPHA:g}"
 
 
 # ---------------------------------------------------------------------------
@@ -47,7 +51,14 @@ LQ_CLIP = 1.5   # log2 scale: ±1.5 ≈ 0.35× … 2.8× the city share
 def layout(**_):
     try:
         cats = data.violation_categories()
-        filters = filter_bar("q3")
+        filters = filter_bar("q3", extra=[html.Div(
+            className="filter filter-switch",
+            title="Share of violations: how a type's share of a place's violations compares with the city "
+                  "(the mix, unaffected by how often the place is inspected). Per inspection: how many "
+                  "citations of the type each inspection finds there, compared with the city rate.",
+            children=[html.Label("Violation types as", className="flabel"),
+                      dcc.RadioItems(id="q3-measure", className="segmented", value="share", inline=True,
+                                     options=MEASURE_OPTIONS)])])
     except DataUnavailable as e:
         return html.Div(className="card empty", children=str(e))
 
@@ -100,8 +111,7 @@ def layout(**_):
             html.Section(className="card panel", id="q3-profile"),
         ]),
 
-        panel("Compare", "Up to three neighborhoods or areas, on the violation types where they differ most. "
-              "The tick marks the city-wide share.",
+        panel("Compare", html.Span(id="q3-compare-sub"),
               actions=html.Button("Downtown vs. Oakland", id="q3-quick", className="btn", n_clicks=0),
               children=[
                   html.Div(className="toolbar", children=html.Div(className="grow", children=dcc.Dropdown(
@@ -113,30 +123,29 @@ def layout(**_):
             panel("Rate against inspection volume",
                   "Points outside the funnel differ from the city rate beyond chance.",
                   dcc.Graph(id="q3-funnel", config=theme.GRAPH_CONFIG, style={"height": "440px"})),
-            panel("Ranking", "Sorted by smoothed rate. Select a row to open its profile.",
-                  children=dash_table.DataTable(
-                      id="q3-table", sort_action="native", page_size=12, style_as_list_view=True,
-                      style_table={"overflowX": "auto"},
-                      style_data={"whiteSpace": "nowrap", "overflow": "hidden", "textOverflow": "ellipsis"},
-                      style_header={"whiteSpace": "nowrap"},
-                      style_cell={"fontFamily": theme.FONT, "fontSize": 13, "padding": "8px 7px",
-                                  "textAlign": "left", "border": "none"},
-                      style_cell_conditional=[{"if": {"column_type": "numeric"}, "textAlign": "right",
-                                               "fontVariantNumeric": "tabular-nums"},
-                                              {"if": {"column_id": "name"}, "maxWidth": "150px"},
-                                              {"if": {"column_id": "area"}, "maxWidth": "100px"},
-                                              {"if": {"column_id": "rank"}, "width": "30px", "color": theme.MUTED}],
-                  )),
+            panel("Inspection frequency against rate", html.Span(id="q3-intensity-sub"),
+                  dcc.Graph(id="q3-intensity", config=theme.GRAPH_CONFIG, style={"height": "440px"})),
         ]),
 
-        panel("Violation mix by neighborhood",
-              "Each violation type's share of a neighborhood's violations relative to the city-wide share. Only "
-              "significant differences are colored. Select a column to map it.",
+        panel("Ranking", "Sorted by smoothed rate. Select a row to open its profile.",
+              children=dash_table.DataTable(
+                  id="q3-table", sort_action="native", page_size=12, style_as_list_view=True,
+                  style_table={"overflowX": "auto"},
+                  style_data={"whiteSpace": "nowrap", "overflow": "hidden", "textOverflow": "ellipsis"},
+                  style_header={"whiteSpace": "nowrap"},
+                  style_cell={"fontFamily": theme.FONT, "fontSize": 13, "padding": "8px 7px",
+                              "textAlign": "left", "border": "none"},
+                  style_cell_conditional=[{"if": {"column_type": "numeric"}, "textAlign": "right",
+                                           "fontVariantNumeric": "tabular-nums"},
+                                          {"if": {"column_id": "name"}, "maxWidth": "220px"},
+                                          {"if": {"column_id": "area"}, "maxWidth": "160px"},
+                                          {"if": {"column_id": "rank"}, "width": "30px", "color": theme.MUTED}],
+              )),
+
+        panel(html.Span(id="q3-heatmap-title"), html.Span(id="q3-heatmap-sub"),
               dcc.Graph(id="q3-heatmap", config=theme.GRAPH_CONFIG)),
 
-        panel("Which violation types cluster geographically?",
-              "Moran's I for each type's share of violations, with bordering neighborhoods as neighbors. "
-              "Highlighted bars are significant (p < 0.05). Select a bar to map its hot spots.",
+        panel("Which violation types cluster geographically?", html.Span(id="q3-moran-sub"),
               [html.Div(id="q3-cluster-note", className="cluster-note"),
                dcc.Graph(id="q3-moran", config=theme.GRAPH_CONFIG)]),
         dcc.Store(id="q3-selected"),
@@ -178,6 +187,43 @@ def _short(cat: str, n: int = 24) -> str:
     return cat if len(cat) <= n else cat[: n - 1].rstrip() + "…"
 
 
+# Violation-type measure ("share" of a unit's violations, or citations "rate" per inspection).
+# Values are fractions / per-inspection rates; both display x100 (percent, or per 100 inspections).
+def _m_unit(measure: str) -> str:
+    return "%" if measure == "share" else " per 100 inspections"
+
+
+def _m_axis(measure: str) -> str:
+    return "Share of violations" if measure == "share" else "Citations per 100 inspections"
+
+
+def _m_what(measure: str, category: str) -> str:
+    return f"share of {category}" if measure == "share" else f"{category} per inspection"
+
+
+def _m_vs(measure: str) -> str:
+    return "vs city share" if measure == "share" else "vs city rate"
+
+
+def _m_fmt(v, measure: str) -> str:
+    """One value of the measure as display text, e.g. '12.3%' or '31.2 per 100 inspections'."""
+    return "–" if v is None or v != v else f"{v * 100:.1f}{_m_unit(measure)}"
+
+
+def _m_ratio_word(measure: str) -> str:
+    return "Location quotient" if measure == "share" else "Rate ratio"
+
+
+def _sig_word(q) -> str:
+    return "not testable" if q != q else (f"significant, q = {q:.3g}" if q < data.FDR_ALPHA
+                                          else f"not significant, q = {q:.2f}")
+
+
+def _log_ratio(ratio: pd.Series) -> pd.Series:
+    """Color value for a ratio to the city: log2, clipped; a zero ratio maps to the low end."""
+    return np.clip(np.log2(ratio.replace(0, np.nan).fillna(2 ** -LQ_CLIP)), -LQ_CLIP, LQ_CLIP)
+
+
 def _flag_chip(flag: str):
     cls = {"Above city": "chip-above", "Below city": "chip-below", "Within range": "chip-within"}.get(flag, "chip-none")
     return html.Span(flag, className=f"chip {cls}")
@@ -194,17 +240,17 @@ def _empty_fig(msg: str, height=300):
 # ---------------------------------------------------------------------------
 # Figures
 # ---------------------------------------------------------------------------
-def _map_figure(level, f, r, m, mode, category, cats, selected, show_points, hotvar=HOT_RATE):
+def _map_figure(level, f, r, m, mode, category, cats, selected, show_points, hotvar=HOT_RATE, measure="share"):
     gj = data.geojson(level)
-    unit_word = "area" if level == "area" else "neighborhood"
     ok, thin = r[r.sufficient], r[~r.sufficient]
     fig = go.Figure()
 
     if mode == "hotspots":
-        lisa = (data.lisa_rates(level, f)[0] if hotvar == HOT_RATE else data.lisa_category(level, f, hotvar)[0])
-        ok = ok.merge(lisa[["unit", "lisa_class", "lisa_p"]], on="unit", how="left")
+        lisa = (data.lisa_rates(level, f)[0] if hotvar == HOT_RATE
+                else data.lisa_category(level, f, hotvar, measure)[0])
+        ok = ok.merge(lisa[["unit", "lisa_class", "lisa_p", "lisa_q"]], on="unit", how="left")
         ok["lisa_class"] = ok.lisa_class.fillna("Not significant")
-        what = "violation rate" if hotvar == HOT_RATE else f"share of {hotvar}"
+        what = "overall violation rate" if hotvar == HOT_RATE else _m_what(measure, hotvar)
         for cls in data.LISA_CLASSES[::-1]:            # not-significant first so colored units draw on top
             g = ok[ok.lisa_class == cls]
             if g.empty:
@@ -214,30 +260,33 @@ def _map_figure(level, f, r, m, mode, category, cats, selected, show_points, hot
                 colorscale=[[0, LISA_COLORS[cls]], [1, LISA_COLORS[cls]]],
                 marker=dict(line=dict(color=theme.SURFACE, width=0.8),
                             opacity=0.9 if cls != "Not significant" else 0.6),
-                customdata=np.stack([g.name, g.area, g.smoothed.round(2), g.lisa_p.fillna(1).round(3)], axis=-1),
+                customdata=np.stack([g.name, g.area, g.smoothed.round(2),
+                                     [_fmt(v, ".4f") for v in g.lisa_p], [_fmt(v, ".3f") for v in g.lisa_q]],
+                                    axis=-1),
                 hovertemplate=("<b>%{customdata[0]}</b><br>%{customdata[1]}<br>"
                                f"<b>{cls}</b> for {what}<br>"
-                               "Smoothed rate %{customdata[2]} · p = %{customdata[3]}<extra></extra>"),
+                               "Smoothed rate %{customdata[2]} · p = %{customdata[3]} · "
+                               "FDR q = %{customdata[4]}<extra></extra>"),
                 name=cls,
             ))
     elif mode == "category":
         c = cats[cats.violation_category == category].set_index("unit")
-        ok = ok.assign(lq=ok.unit.map(c.lq), z=ok.unit.map(c.z), share=ok.unit.map(c.share) * 100,
-                       count=ok.unit.map(c.c).fillna(0), city_share=float(c.city_share.iloc[0] * 100) if len(c) else 0)
-        ok = ok.assign(color=np.clip(np.log2(ok.lq.replace(0, np.nan).fillna(2 ** -LQ_CLIP)), -LQ_CLIP, LQ_CLIP))
+        city = float(c.city_value.iloc[0]) if len(c) else np.nan
+        ok = ok.assign(ratio=ok.unit.map(c.ratio), value=ok.unit.map(c.value), q=ok.unit.map(c.q),
+                       count=ok.unit.map(c.c).fillna(0))
         fig.add_trace(go.Choroplethmap(
-            geojson=gj, locations=ok.unit, z=ok.color, zmin=-LQ_CLIP, zmax=LQ_CLIP, colorscale=theme.DIVERGING,
-            marker=dict(line=dict(color=theme.SURFACE, width=0.8), opacity=0.85),
-            customdata=np.stack([ok.name, ok.area, ok.lq.round(2), ok.share.round(1), ok.city_share.round(1),
-                                 ok.z.round(1), ok["count"].astype(int), ok.inspections.astype(int)], axis=-1),
+            geojson=gj, locations=ok.unit, z=_log_ratio(ok.ratio), zmin=-LQ_CLIP, zmax=LQ_CLIP,
+            colorscale=theme.DIVERGING, marker=dict(line=dict(color=theme.SURFACE, width=0.8), opacity=0.85),
+            customdata=np.stack([ok.name, ok.area, [_fmt(v, ".2f") for v in ok.ratio],
+                                 [_m_fmt(v, measure) for v in ok.value], [_sig_word(v) for v in ok.q],
+                                 ok["count"].astype(int), ok.inspections.astype(int)], axis=-1),
             hovertemplate=("<b>%{customdata[0]}</b><br>%{customdata[1]}<br>"
                            f"<b>{category}</b><br>"
-                           "%{customdata[3]}% of violations here vs %{customdata[4]}% city-wide<br>"
-                           "Location quotient %{customdata[2]} (z = %{customdata[5]})<br>"
-                           "%{customdata[6]:,} citations · %{customdata[7]:,} inspections<extra></extra>"),
-            colorbar=dict(title=dict(text="vs city share", side="top"), thickness=10, len=0.45, x=0.01, y=0.98,
-                          xanchor="left", yanchor="top", bgcolor="rgba(252,252,251,0.9)",
-                          tickvals=[-1.5, -1, 0, 1, 1.5], ticktext=["0.35×", "0.5×", "same", "2×", "2.8×"]),
+                           f"%{{customdata[3]}} here vs {_m_fmt(city, measure)} city-wide<br>"
+                           f"{_m_ratio_word(measure)} %{{customdata[2]}} (%{{customdata[4]}})<br>"
+                           "%{customdata[5]:,} citations · %{customdata[6]:,} inspections<extra></extra>"),
+            colorbar=dict(title=dict(text=_m_vs(measure), side="top"), thickness=10, len=0.45, x=0.01, y=0.98,
+                          xanchor="left", yanchor="top", bgcolor="rgba(252,252,251,0.9)", **RATIO_TICKS),
             name="",
         ))
     else:
@@ -349,36 +398,94 @@ def _funnel_figure(r, m, selected, f):
     return fig
 
 
-def _heatmap_figure(level, r, cats, selected):
+def _intensity_figure(r, m, selected, f):
+    """Inspection frequency (x) against the smoothed rate (y), one dot per unit with enough data."""
+    d = r[r.sufficient & r.intensity.notna()]
+    if d.empty:
+        return _empty_fig("No neighborhoods have enough inspections in these filters")
+    ci = float(r.city_intensity.iloc[0])
+    fig = go.Figure()
+    fig.add_hline(y=m, line=dict(color=theme.INK_2, width=1.5),
+                  annotation=dict(text=f"City rate {m:.2f}", font=dict(color=theme.INK_2, size=11)),
+                  annotation_position="top left")
+    if ci == ci:
+        fig.add_vline(x=ci, line=dict(color=theme.AXIS, width=1.5, dash="dash"),
+                      annotation=dict(text=f"City {ci:.2f}", font=dict(color=theme.MUTED, size=11)),
+                      annotation_position="bottom right")
+    for flag, color in (("Within range", theme.WITHIN), ("Above city", theme.ABOVE), ("Below city", theme.BELOW)):
+        g = d[d.flag == flag]
+        if g.empty:
+            continue
+        fig.add_trace(go.Scatter(
+            x=g.intensity, y=g.smoothed, mode="markers", name=flag,
+            marker=dict(size=np.clip(5 + np.sqrt(g.inspections) / 3, 7, 22), color=color, opacity=0.9,
+                        line=dict(color=theme.SURFACE, width=1.5)),
+            customdata=np.stack([g.unit, g.name, g.inspections.astype(int), g.facility_years.astype(int)], axis=-1),
+            hovertemplate=("<b>%{customdata[1]}</b><br>%{x:.2f} inspections per facility per year<br>"
+                           "%{y:.2f} " + _rate_label(f) + " (smoothed)<br>"
+                           "%{customdata[2]:,} inspections · %{customdata[3]:,} facility-years<extra></extra>"),
+        ))
+    if selected is not None and (sel := d[d.unit == selected]).shape[0]:
+        fig.add_trace(go.Scatter(
+            x=sel.intensity, y=sel.smoothed, mode="markers+text", text=sel.name, textposition="top center",
+            textfont=dict(color=theme.INK, size=12), hoverinfo="skip", showlegend=False,
+            marker=dict(size=19, color="rgba(0,0,0,0)", line=dict(color=theme.HIGHLIGHT, width=3)),
+        ))
+    fig.update_layout(
+        xaxis=dict(title=("Routine inspections" if f.routine_only else "Inspections") + " per facility per year",
+                   showgrid=False, zeroline=False),
+        yaxis=dict(title=_rate_label(f).capitalize() + ", smoothed", rangemode="tozero"),
+        legend=dict(y=1.08), margin=dict(l=8, r=8, t=36, b=8), hovermode="closest",
+    )
+    return fig
+
+
+def _intensity_sub(level, f, r):
+    word = "areas" if level == "area" else "neighborhoods"
+    rho, p, n = data.intensity_vs_rate(level, f)
+    base = ("Inspections per facility-year (a facility counts in a year if it had any inspection that year), "
+            "against the violation rate. Dot size shows inspections.")
+    if rho != rho:
+        return base
+    lo, hi = r.intensity[r.sufficient].min(), r.intensity[r.sufficient].max()
+    verdict = ("no meaningful relationship" if p >= 0.05 else
+               ("more-inspected " + word + " have higher rates" if rho > 0 else
+                "more-inspected " + word + " have lower rates"))
+    return [base, " Across ", html.B(f"{n} {word}"), f", frequency ranges {lo:.2f}–{hi:.2f} and shows ",
+            html.B(verdict), f" (Spearman ρ = {rho:.2f}, p = {p:.2f})."]
+
+
+def _heatmap_figure(level, r, cats, selected, measure="share"):
     ok = r[r.sufficient].copy()
     if ok.empty or cats.empty:
         return _empty_fig("Not enough data in these filters", 320)
     note = ""
     if level == "neighborhood" and len(ok) > 40:
         ok = ok.nlargest(40, "inspections")
-        note = "Showing the 40 neighborhoods with the most inspections"
+        note = ("Showing the 40 neighborhoods with the most inspections; significance is corrected across all "
+                f"{int(r.sufficient.sum())} rated neighborhoods")
     ok = ok.sort_values("smoothed", ascending=True)              # highest rate at the top
     order = cats.groupby("violation_category").c.sum().sort_values(ascending=False).index.tolist()
     c = cats[cats.unit.isin(ok.unit)]
     piv = lambda col: c.pivot(index="unit", columns="violation_category", values=col).reindex(index=ok.unit, columns=order)
-    lq, z, cnt, share, city = piv("lq"), piv("z"), piv("c"), piv("share"), piv("city_share")
-    color = np.clip(np.log2(lq.replace(0, np.nan).fillna(2 ** -LQ_CLIP)), -LQ_CLIP, LQ_CLIP)
-    color = color.where(z.abs() >= 2, 0)
+    ratio, q, cnt, val, city = piv("ratio"), piv("q"), piv("c"), piv("value"), piv("city_value")
+    sig = piv("sig").eq(True)
+    color = _log_ratio(ratio).where(sig, 0)
     names = ok.name.tolist()
+    fmt = np.vectorize(lambda v: _m_fmt(v, measure), otypes=[object])
     custom = np.dstack([
         np.tile(np.array(order, dtype=object), (len(names), 1)),
-        cnt.fillna(0).astype(int).to_numpy(), (share * 100).round(1).to_numpy(), (city * 100).round(1).to_numpy(),
-        lq.round(2).to_numpy(), z.round(1).to_numpy(),
-        np.where(z.abs() >= 2, "significant", "not significant").astype(object),
+        cnt.fillna(0).astype(int).to_numpy(), fmt(val.to_numpy(float)), fmt(city.to_numpy(float)),
+        np.vectorize(lambda v: _fmt(v, ".2f"), otypes=[object])(ratio.to_numpy(float)),
+        np.vectorize(_sig_word, otypes=[object])(q.to_numpy(float)),
     ])
     fig = go.Figure(go.Heatmap(
         z=color.to_numpy(), x=[_short(o, 22) for o in order], y=names, zmin=-LQ_CLIP, zmax=LQ_CLIP,
         colorscale=theme.DIVERGING, xgap=2, ygap=2, customdata=custom,
-        colorbar=dict(title=dict(text="vs city", side="top"), thickness=10, len=0.5, tickvals=[-1.5, -1, 0, 1, 1.5],
-                      ticktext=["0.35×", "0.5×", "same", "2×", "2.8×"]),
-        hovertemplate=("<b>%{y}</b> · %{customdata[0]}<br>%{customdata[2]}% of violations here vs "
-                       "%{customdata[3]}% city-wide<br>LQ %{customdata[4]} · z = %{customdata[5]} "
-                       "(%{customdata[6]})<br>%{customdata[1]:,} citations<extra></extra>"),
+        colorbar=dict(title=dict(text=_m_vs(measure), side="top"), thickness=10, len=0.5, **RATIO_TICKS),
+        hovertemplate=("<b>%{y}</b> · %{customdata[0]}<br>%{customdata[2]} here vs %{customdata[3]} city-wide<br>"
+                       f"{_m_ratio_word(measure)} %{{customdata[4]}} (%{{customdata[5]}})<br>"
+                       "%{customdata[1]:,} citations<extra></extra>"),
     ))
     if selected is not None and selected in ok.unit.values:
         i = ok.unit.tolist().index(selected)
@@ -400,14 +507,19 @@ def _moran_figure(cm: pd.DataFrame):
     if cm.empty or cm.moran_i.isna().all():
         return _empty_fig("Not enough neighborhoods with data to test clustering", 300)
     d = cm.dropna(subset=["moran_i"]).sort_values("moran_i")
-    sig = (d.p < 0.05).to_numpy()
+    sig = d.sig.to_numpy(bool)
+    dispersed = (d.q.lt(data.FDR_ALPHA) & d.moran_i.lt(0)).to_numpy(bool)
+    verdict = np.select([sig, dispersed], ["clusters", "significantly dispersed"],
+                        "no evidence of clustering after FDR correction")
     fig = go.Figure(go.Bar(
         x=d.moran_i, y=[_short(c, 34) for c in d.violation_category], orientation="h",
-        marker=dict(color=np.where(sig, theme.SERIES[0], theme.WITHIN), line=dict(color=theme.SURFACE, width=1)),
-        customdata=np.stack([d.violation_category, d.p.round(3), d.citations,
-                             np.where(sig, "clusters", "no evidence of clustering")], axis=-1),
-        hovertemplate=("<b>%{customdata[0]}</b><br>Moran's I = %{x:.2f} · p = %{customdata[1]} "
-                       "(%{customdata[3]})<br>%{customdata[2]:,} citations<extra></extra>"),
+        marker=dict(color=np.select([sig, dispersed], [theme.SERIES[0], theme.BLUE[250]], theme.WITHIN),
+                    line=dict(color=theme.SURFACE, width=1)),
+        customdata=np.stack([d.violation_category, [_fmt(v, ".4f") for v in d.p], [_fmt(v, ".3f") for v in d.q],
+                             d.citations, verdict], axis=-1),
+        hovertemplate=("<b>%{customdata[0]}</b><br>Moran's I = %{x:.2f} · p = %{customdata[1]} · "
+                       "FDR q = %{customdata[2]}<br>%{customdata[4]}<br>"
+                       "%{customdata[3]:,} citations<extra></extra>"),
     ))
     fig.add_vline(x=0, line=dict(color=theme.AXIS, width=1.5))
     fig.update_layout(height=60 + 19 * len(d), xaxis=dict(title="Moran's I (spatial autocorrelation)", zeroline=False),
@@ -415,45 +527,61 @@ def _moran_figure(cm: pd.DataFrame):
     return fig
 
 
-def _cluster_note(cm, gi, gp, lisa_rate, level):
+def _cluster_note(cm, gi, gp, lisa_rate, level, measure="share"):
     word = "areas" if level == "area" else "neighborhoods"
     kids = []
     if gi == gi:
         verdict = "do cluster" if gp < 0.05 else "do not significantly cluster"
         kids += ["Overall violation rates ", html.B(verdict), f" across {word} (Moran's I = {gi:.2f}, p = {gp:.3f}). "]
     hot = lisa_rate[lisa_rate.lisa_class == "Hot spot"]
+    flagged = lisa_rate[lisa_rate.lisa_class != "Not significant"]
     if len(hot):
         names = data.units(level).set_index("unit").loc[hot.unit, "name"].tolist()
-        kids += ["Local hot spot: ", html.B(", ".join(names[:8]) + ("\u2026" if len(names) > 8 else "")), ". "]
-    sig = cm[(cm.p < 0.05) & (cm.moran_i > 0)]
+        kids += ["Local hot spot (", FDR_NOTE, "): ",
+                 html.B(", ".join(names[:8]) + ("\u2026" if len(names) > 8 else "")), ". "]
+    elif len(lisa_rate):
+        n, raw = len(flagged), int((lisa_rate.lisa_p < 0.05).sum())
+        kids += ["No local hot spot of the overall rate. " if n == 0 else "",
+                 f"{n} local rate {'cluster survives' if n == 1 else 'clusters survive'} false-discovery correction",
+                 f" ({raw} at an uncorrected p < 0.05). " if raw else ". "]
+    sig = cm[cm.sig]
+    how = "their share of violations" if measure == "share" else "citations per inspection"
     if len(sig):
-        kids += [html.B(f"{len(sig)} of {len(cm)}"), " violation types cluster significantly; strongest: ",
+        kids += [html.B(f"{len(sig)} of {len(cm)}"), f" violation types cluster on {how} ({FDR_NOTE}); strongest: ",
                  html.B(", ".join(sig.violation_category.head(3))), "."]
+    elif len(cm):
+        kids += [f"No violation type clusters on {how} after false-discovery correction."]
     return kids
 
 
-def _dumbbell(cats_unit: pd.DataFrame, unit_word: str, dark=None):
-    sig = cats_unit[cats_unit.z.abs() >= 2]
+def _dumbbell(cats_unit: pd.DataFrame, unit_word: str, measure="share", dark=None):
+    if cats_unit.empty or not cats_unit.sufficient.any():
+        return html.Div(f"Too few inspections to test violation types in this {unit_word}.", className="hint")
+    sig = cats_unit[cats_unit.sig]
     top = pd.concat([sig[sig.z > 0].nlargest(5, "z"), sig[sig.z < 0].nsmallest(2, "z")])
     if top.empty:
-        return html.Div("No violation type differs significantly from the city mix.", className="hint")
-    top = top.sort_values("lq")
+        what = "the city mix" if measure == "share" else "the city rate"
+        return html.Div(f"No violation type differs significantly from {what} ({FDR_NOTE}).", className="hint")
+    top = top.sort_values("ratio")
     fig = go.Figure()
     for _, row in top.iterrows():
-        fig.add_trace(go.Scatter(x=[row.city_share * 100, row.share * 100], y=[_short(row.violation_category, 30)] * 2,
+        fig.add_trace(go.Scatter(x=[row.city_value * 100, row.value * 100], y=[_short(row.violation_category, 30)] * 2,
                                  mode="lines", line=dict(color=theme.AXIS, width=2), hoverinfo="skip", showlegend=False))
     y = [_short(c, 30) for c in top.violation_category]
-    fig.add_trace(go.Scatter(x=top.city_share * 100, y=y, mode="markers", name="City",
+    suffix = _m_unit(measure)
+    fig.add_trace(go.Scatter(x=top.city_value * 100, y=y, mode="markers", name="City",
                              marker=dict(size=10, color=theme.MUTED, line=dict(color=theme.SURFACE, width=2)),
-                             hovertemplate="City-wide: %{x:.1f}%<extra></extra>"))
-    fig.add_trace(go.Scatter(x=top.share * 100, y=y, mode="markers", name=f"This {unit_word}",
+                             hovertemplate="City-wide: %{x:.1f}" + suffix + "<extra></extra>"))
+    fig.add_trace(go.Scatter(x=top.value * 100, y=y, mode="markers", name=f"This {unit_word}",
                              marker=dict(size=11, color=theme.SERIES[0], line=dict(color=theme.SURFACE, width=2)),
-                             customdata=np.stack([top.lq.round(2), top.c], axis=-1),
-                             hovertemplate="This " + unit_word + ": %{x:.1f}% (LQ %{customdata[0]}, "
-                                           "%{customdata[1]:,} citations)<extra></extra>"))
+                             customdata=np.stack([top.ratio.round(2), top.c, [_fmt(v, ".3g") for v in top.q]], axis=-1),
+                             hovertemplate=("This " + unit_word + ": %{x:.1f}" + suffix + " ("
+                                            + ("LQ" if measure == "share" else "rate ratio")
+                                            + " %{customdata[0]}, q = %{customdata[2]}, "
+                                            "%{customdata[1]:,} citations)<extra></extra>")))
     fig.update_layout(height=40 + 30 * len(top), margin=dict(l=4, r=8, t=28, b=4),
-                      xaxis=dict(title=None, ticksuffix="%", rangemode="tozero"), yaxis=dict(showgrid=False),
-                      legend=dict(y=1.0, yanchor="bottom"))
+                      xaxis=dict(title=None, ticksuffix="%" if measure == "share" else "", rangemode="tozero"),
+                      yaxis=dict(showgrid=False), legend=dict(y=1.0, yanchor="bottom"))
     return dcc.Graph(figure=theme.themed(fig, dark), config={**theme.GRAPH_CONFIG, "displayModeBar": False})
 
 
@@ -489,11 +617,13 @@ def _severity_bar(sev: pd.Series, dark=None):
     return dcc.Graph(figure=theme.themed(fig, dark), config={"displayModeBar": False})
 
 
-def _profile(level, f, r, m, cats, selected, dark=None, lisa_class=None):
+def _profile(level, f, r, m, cats, selected, dark=None, lisa_class=None, measure="share"):
     unit_word = "area" if level == "area" else "neighborhood"
+    city_int = float(r.city_intensity.iloc[0]) if len(r) else np.nan
     if selected is None or selected not in set(r.unit):
         ok = r[r.sufficient]
         sev = data.unit_severity(level, f)
+        rho, rho_p, _ = data.intensity_vs_rate(level, f)
         return [
             html.Div("Citywide", className="profile-kicker"),
             html.Div("City of Pittsburgh", className="profile-name"),
@@ -504,6 +634,9 @@ def _profile(level, f, r, m, cats, selected, dark=None, lisa_class=None):
                 stat(f"{unit_word.title()}s rated", f"{len(ok)} of {len(r)}"),
                 stat("Above city", f"{(ok.flag == 'Above city').sum()}", "outside 95% limits"),
                 stat("Below city", f"{(ok.flag == 'Below city').sum()}", "outside 95% limits"),
+                stat("Inspection frequency", _fmt(city_int, ".2f"), "per facility per year"),
+                stat("Frequency vs. rate", f"ρ = {rho:.2f}" if rho == rho else "–",
+                     f"Spearman, p = {rho_p:.2f}" if rho == rho else "too few rated"),
             ]),
             html.Div("Severity mix", className="subhead"),
             _severity_bar(sev, dark),
@@ -522,7 +655,7 @@ def _profile(level, f, r, m, cats, selected, dark=None, lisa_class=None):
     if lisa_class in ("Hot spot", "Cold spot", "High among low", "Low among high"):
         warm = lisa_class.startswith(("Hot", "High"))
         chips.append(html.Span(lisa_class, className="chip " + ("chip-above" if warm else "chip-below"),
-                               title="Local Moran's I on the violation rate, p < 0.05"))
+                               title=f"Local Moran's I on the violation rate, {FDR_NOTE}"))
     kids.append(html.Div(chips, className="chips"))
 
     if row.inspections == 0:
@@ -538,7 +671,10 @@ def _profile(level, f, r, m, cats, selected, dark=None, lisa_class=None):
                  f"95% CI {row.ci_lo:.2f}\u2013{row.ci_hi:.2f}", className="compare-line"),
         html.Div(className="mini-stats", children=[
             stat("Inspections", fmt_int(row.inspections)),
-            stat("Facilities", fmt_int(len(data.unit_facilities(level, selected)))),
+            stat("Inspection frequency", _fmt(row.intensity, ".2f"),
+                 f"per facility per year \u00b7 city {_fmt(city_int, '.2f')}"),
+            stat("Facilities", fmt_int(len(data.unit_facilities(level, selected))), "all years"),
+            stat("Facility-years", fmt_int(row.facility_years), "inspected at least once"),
             stat("High-severity", f"{row.high_pct:.0f}%", "of inspections"),
             stat("Repeat violations", f"{row.repeat_pct:.0f}%" if row.repeat_pct == row.repeat_pct else "\u2013",
                  "cited again next visit"),
@@ -547,9 +683,11 @@ def _profile(level, f, r, m, cats, selected, dark=None, lisa_class=None):
     if not row.sufficient:
         kids.append(html.Div(f"Fewer than {data.MIN_INSPECTIONS} inspections: treat these numbers as indicative only.",
                              className="hint"))
+    stand_out = ("Share of violations here vs. city-wide" if measure == "share"
+                 else "Citations per 100 inspections here vs. city-wide")
     kids += [html.Div("Violation types that stand out", className="subhead"),
-             html.Div("Share of violations here vs. city-wide; significant differences only", className="hint"),
-             _dumbbell(cats[cats.unit == selected], unit_word, dark),
+             html.Div(f"{stand_out}; significant differences only ({FDR_NOTE})", className="hint"),
+             _dumbbell(cats[cats.unit == selected], unit_word, measure, dark),
              html.Div("Trend", className="subhead"),
              html.Div("Shaded band marks the selected years", className="hint"),
              _trend(level, f, selected, unit_word, dark)]
@@ -573,11 +711,13 @@ def _table(level, r, f):
     if level == "neighborhood":
         cols.append({"name": "Area", "id": "area"})
     cols += [{"name": "Inspections", "id": "inspections", "type": "numeric", "format": {"specifier": ","}},
+             {"name": "Insp. per facility-yr", "id": "intensity", "type": "numeric", "format": {"specifier": ".2f"}},
              {"name": "Rate", "id": "smoothed", "type": "numeric", "format": {"specifier": ".2f"}},
              {"name": "95% CI", "id": "ci"},
-             {"name": "High sev.", "id": "high_pct", "type": "numeric", "format": {"specifier": ".0f"}},
+             {"name": "High sev. %", "id": "high_pct", "type": "numeric", "format": {"specifier": ".0f"}},
              {"name": "Vs. city", "id": "flag"}]
-    out = d[["unit", "rank", "name", "area", "inspections", "smoothed", "rate", "ci", "high_pct", "flag"]]
+    out = d[["unit", "rank", "name", "area", "inspections", "intensity", "smoothed", "rate", "ci", "high_pct",
+             "flag"]]
     out = out.replace({np.nan: None})
     return out.to_dict("records"), cols
 
@@ -622,7 +762,7 @@ def _fmt(v, spec):
     return "\u2013" if v is None or v != v else format(v, spec)
 
 
-def _playback(level, f, mode, category, hotvar, selected, dark):
+def _playback(level, f, mode, category, hotvar, selected, dark, measure="share"):
     lo, hi = f.years if f.years[1] > f.years[0] else data.year_bounds()
     u = data.units(level).set_index("unit")
     locs = u.index.tolist()
@@ -631,17 +771,17 @@ def _playback(level, f, mode, category, hotvar, selected, dark):
         fy = dataclasses.replace(f, years=(y, y))
         r, m = data.unit_rates(level, fy)
         r = r.set_index("unit").reindex(locs)
-        ok = r.sufficient.fillna(False).astype(bool)
+        ok = r.sufficient.eq(True)
         n = r.inspections.fillna(0).astype(int)
         if mode == "category":
-            cats = data.unit_categories(level, fy)
+            cats = data.unit_categories(level, fy, measure)
             c = cats[cats.violation_category == category].set_index("unit").reindex(locs)
-            val = np.clip(np.log2(c.lq.replace(0, np.nan).fillna(2 ** -LQ_CLIP)), -LQ_CLIP, LQ_CLIP)
-            city = float(c.city_share.dropna().iloc[0] * 100) if c.city_share.notna().any() else np.nan
-            detail = [f"{_fmt(sh * 100, '.1f')}% of violations vs {_fmt(city, '.1f')}% city-wide"
-                      for sh in c.share]
+            val = _log_ratio(c.ratio)
+            city = float(c.city_value.dropna().iloc[0]) if c.city_value.notna().any() else np.nan
+            detail = [f"{_m_fmt(v, measure)} vs {_m_fmt(city, measure)} city-wide" for v in c.value]
         elif mode == "hotspots":
-            lisa = data.lisa_rates(level, fy)[0] if hotvar == HOT_RATE else data.lisa_category(level, fy, hotvar)[0]
+            lisa = (data.lisa_rates(level, fy)[0] if hotvar == HOT_RATE
+                    else data.lisa_category(level, fy, hotvar, measure)[0])
             cls = lisa.set_index("unit").lisa_class.reindex(locs).fillna("Not significant")
             val = cls.map(LISA_INDEX).astype(float)
             detail = cls.tolist()
@@ -657,8 +797,7 @@ def _playback(level, f, mode, category, hotvar, selected, dark):
     # One color scale for the whole playback
     if mode == "category":
         zmin, zmax, scale = -LQ_CLIP, LQ_CLIP, theme.DIVERGING
-        bar = dict(title=dict(text="vs city share", side="top"), tickvals=[-1.5, -1, 0, 1, 1.5],
-                   ticktext=["0.35\u00d7", "0.5\u00d7", "same", "2\u00d7", "2.8\u00d7"])
+        bar = dict(title=dict(text=_m_vs(measure), side="top"), **RATIO_TICKS)
     elif mode == "hotspots":
         order = sorted(LISA_INDEX, key=LISA_INDEX.get)
         zmin, zmax, scale, bar = 0, 4, [], None
@@ -708,10 +847,11 @@ def _playback(level, f, mode, category, hotvar, selected, dark):
     Output("q3-badge-year", "children", allow_duplicate=True), Output("q3-badge-city", "children", allow_duplicate=True),
     Input("q3-play", "n_clicks"), Input("q3-play-end", "data"),
     *FILTER_INPUTS, Input("q3-level", "value"), Input("q3-mode", "value"), Input("q3-category", "value"),
-    Input("q3-hotvar", "value"), Input("q3-selected", "data"), Input("theme", "data"),
+    Input("q3-hotvar", "value"), Input("q3-selected", "data"), Input("theme", "data"), Input("q3-measure", "value"),
     State("q3-playing", "data"), prevent_initial_call=True,
 )
-def _play(_n, _end, years, routine, severity, groups, level, mode, category, hotvar, selected, dark, playing):
+def _play(_n, _end, years, routine, severity, groups, level, mode, category, hotvar, selected, dark, measure,
+          playing):
     stop = (None, None, False, True, PLAY_LABEL, no_update, {"display": "none"}, "", "")
     if ctx.triggered_id != "q3-play":
         # playback finished, or a control changed mid-playback: hand the map back to _render
@@ -719,7 +859,7 @@ def _play(_n, _end, years, routine, severity, groups, level, mode, category, hot
     if playing:
         return (no_update, *stop)
     f = data.Filters.from_inputs(years, routine, severity, groups)
-    fig, frames = _playback(level, f, mode, category, hotvar or HOT_RATE, selected, dark)
+    fig, frames = _playback(level, f, mode, category, hotvar or HOT_RATE, selected, dark, measure or "share")
     first, last = frames["frames"][0]["year"], frames["frames"][-1]["year"]
     note = (f"Playing {first}\u2013{last}, one year at a time, on a fixed color scale so years can be compared. "
             f"Grey: fewer than {data.MIN_INSPECTIONS} inspections that year. Other panels keep the selected years.")
@@ -780,10 +920,10 @@ def _map_violation_type(heat_click, moran_click):
 @callback(
     Output("q3-selected", "data"), Output("q3-search", "value"),
     Input("q3-map", "clickData"), Input("q3-search", "value"), Input("q3-table", "active_cell"),
-    Input("q3-funnel", "clickData"), Input("q3-heatmap", "clickData"), Input("q3-level", "value"),
-    State("q3-table", "derived_viewport_data"), State("q3-selected", "data"),
+    Input("q3-funnel", "clickData"), Input("q3-heatmap", "clickData"), Input("q3-intensity", "clickData"),
+    Input("q3-level", "value"), State("q3-table", "derived_viewport_data"), State("q3-selected", "data"),
 )
-def _select(map_click, search, cell, funnel_click, heat_click, level, viewport, current):
+def _select(map_click, search, cell, funnel_click, heat_click, intensity_click, level, viewport, current):
     trig = ctx.triggered_id
     if trig is None or trig == "q3-level":
         return None, None
@@ -796,8 +936,8 @@ def _select(map_click, search, cell, funnel_click, heat_click, level, viewport, 
             unit = pt["location"]
     elif trig == "q3-table" and cell and viewport:
         unit = viewport[cell["row"]]["unit"]
-    elif trig == "q3-funnel" and funnel_click:
-        cd = funnel_click["points"][0].get("customdata")
+    elif trig in ("q3-funnel", "q3-intensity") and (click := funnel_click if trig == "q3-funnel" else intensity_click):
+        cd = click["points"][0].get("customdata")
         if cd:
             unit = cd[0]
     elif trig == "q3-heatmap" and heat_click:
@@ -818,21 +958,41 @@ def _select(map_click, search, cell, funnel_click, heat_click, level, viewport, 
     Output("q3-profile", "children"), Output("q3-funnel", "figure"), Output("q3-table", "data"),
     Output("q3-table", "columns"), Output("q3-table", "style_data_conditional"), Output("q3-heatmap", "figure"),
     Output("q3-moran", "figure"), Output("q3-cluster-note", "children"),
+    Output("q3-intensity", "figure"), Output("q3-intensity-sub", "children"),
+    Output("q3-heatmap-title", "children"), Output("q3-heatmap-sub", "children"), Output("q3-moran-sub", "children"),
     *FILTER_INPUTS, Input("q3-level", "value"), Input("q3-mode", "value"), Input("q3-category", "value"),
     Input("q3-hotvar", "value"), Input("q3-points", "value"), Input("q3-selected", "data"), Input("theme", "data"),
-    Input("q3-playing", "data"),
+    Input("q3-playing", "data"), Input("q3-measure", "value"),
 )
-def _render(years, routine, severity, groups, level, mode, category, hotvar, points, selected, dark, playing):
+def _render(years, routine, severity, groups, level, mode, category, hotvar, points, selected, dark, playing,
+            measure):
+    measure = measure or "share"
+    word = "areas" if level == "area" else "neighborhoods"
+    unit_word = "area" if level == "area" else "neighborhood"
+    if measure == "share":
+        heat_title = f"Violation mix by {unit_word}"
+        heat_sub = (f"Each violation type's share of a {unit_word}'s violations relative to the city-wide share "
+                    "(location quotient). The mix does not depend on how often a place is inspected.")
+        moran_sub = f"Moran's I for each type's share of violations, with bordering {word} as neighbors."
+    else:
+        heat_title = f"Violation types per inspection by {unit_word}"
+        heat_sub = (f"Citations of each type per inspection in a {unit_word}, relative to the city rate for that "
+                    "type (smoothed rate ratio).")
+        moran_sub = (f"Moran's I for each type's smoothed citations per inspection, with bordering {word} as "
+                     "neighbors.")
+    heat_sub += (f" Only differences that survive false-discovery correction ({FDR_NOTE}) are colored. "
+                 "Select a column to map it.")
+    moran_sub += (f" Highlighted bars cluster significantly after false-discovery correction across types "
+                  f"({FDR_NOTE}). Select a bar to map its hot spots.")
     try:
         f = data.Filters.from_inputs(years, routine, severity, groups)
         r, m = data.unit_rates(level, f)
-        cats = data.unit_categories(level, f)
+        cats = data.unit_categories(level, f, measure)
     except DataUnavailable as e:
         msg = html.Div(str(e), className="card empty")
         empty = theme.themed(_empty_fig(str(e)), dark)
-        return [msg], empty, "", [], empty, [], [], [], empty, empty, ""
+        return [msg], empty, "", [], empty, [], [], [], empty, empty, "", empty, "", heat_title, heat_sub, moran_sub
 
-    unit_word = "area" if level == "area" else "neighborhood"
     ok = r[r.sufficient]
     if len(ok):
         hi_row, lo_row = ok.loc[ok.smoothed.idxmax()], ok.loc[ok.smoothed.idxmin()]
@@ -849,13 +1009,14 @@ def _render(years, routine, severity, groups, level, mode, category, hotvar, poi
         kpis = [stat("City rate", f"{m:.2f}" if m else "\u2013", _rate_label(f)),
                 stat("Not enough data", "\u2013", "Widen the filters")]
 
-    fig_map = _map_figure(level, f, r, m, mode, category, cats, selected, bool(points), hotvar or HOT_RATE)
+    fig_map = _map_figure(level, f, r, m, mode, category, cats, selected, bool(points), hotvar or HOT_RATE, measure)
     lisa_rate, gi, gp = data.lisa_rates(level, f)
     lisa_sel = lisa_rate.loc[lisa_rate.unit == selected, "lisa_class"]
     if mode == "hotspots":
-        what = "overall violation rate" if (hotvar or HOT_RATE) == HOT_RATE else f"share of {hotvar}"
+        what = ("overall violation rate" if (hotvar or HOT_RATE) == HOT_RATE
+                else _m_what(measure, hotvar))
         note = html.Div([
-            f"Local clusters of the {what} (LISA, p < 0.05).",
+            f"Local clusters of the {what} (LISA, {FDR_NOTE} across {word}).",
             html.Div(className="legend-swatches", children=[
                 html.Span([html.Span(className="sw", style={"background": theme.c(LISA_COLORS[k], dark)}), k])
                 for k in data.LISA_CLASSES] + [
@@ -863,7 +1024,9 @@ def _render(years, routine, severity, groups, level, mode, category, hotvar, poi
                            "Insufficient data"])]),
         ])
     elif mode == "category":
-        note = (f"Share of violations that are \u201c{category}\u201d, relative to the city-wide share. "
+        what = ("Share of violations that are" if measure == "share" else "Citations per inspection of")
+        base = "the city-wide share" if measure == "share" else "the city rate for this type (smoothed)"
+        note = (f"{what} \u201c{category}\u201d, relative to {base}. Hover for significance ({FDR_NOTE}). "
                 f"Grey: fewer than {data.MIN_INSPECTIONS} inspections.")
     elif mode == "high":
         note = (f"Share of inspections with at least one high-severity violation. "
@@ -885,28 +1048,40 @@ def _render(years, routine, severity, groups, level, mode, category, hotvar, poi
         style.append({"if": {"filter_query": '{name} = "' + sel_name.iloc[0].replace('"', '') + '"'},
                       "backgroundColor": hl_bg, "fontWeight": 600})
 
-    cm = data.category_moran(level, f)
+    cm = data.category_moran(level, f, measure)
     T = lambda fig: theme.themed(fig, dark)  # noqa: E731
     if playing:   # the playback callback owns the map and its note
         fig_map, note = no_update, no_update
     else:
         fig_map = T(fig_map)
     return (kpis, fig_map, note,
-            _profile(level, f, r, m, cats, selected, dark, lisa_sel.iloc[0] if len(lisa_sel) else None),
-            T(_funnel_figure(r, m, selected, f)), rows, cols, style, T(_heatmap_figure(level, r, cats, selected)),
-            T(_moran_figure(cm)), _cluster_note(cm, gi, gp, lisa_rate, level))
+            _profile(level, f, r, m, cats, selected, dark, lisa_sel.iloc[0] if len(lisa_sel) else None, measure),
+            T(_funnel_figure(r, m, selected, f)), rows, cols, style,
+            T(_heatmap_figure(level, r, cats, selected, measure)),
+            T(_moran_figure(cm)), _cluster_note(cm, gi, gp, lisa_rate, level, measure),
+            T(_intensity_figure(r, m, selected, f)), _intensity_sub(level, f, r),
+            heat_title, heat_sub, moran_sub)
+
+
+@callback(Output("q3-compare-sub", "children"), Input("q3-measure", "value"))
+def _compare_sub(measure):
+    what = "share of violations" if measure != "rate" else "citations per 100 inspections"
+    tick = "share" if measure != "rate" else "rate"
+    return (f"Up to three neighborhoods or areas, on the violation types where their {what} differ most. "
+            f"The tick marks the city-wide {tick}.")
 
 
 @callback(Output("q3-compare-out", "children"), *FILTER_INPUTS, Input("q3-compare", "value"),
-          Input("theme", "data"), State("q3-level", "value"))
-def _compare(years, routine, severity, groups, chosen, dark, level):
+          Input("theme", "data"), Input("q3-measure", "value"), State("q3-level", "value"))
+def _compare(years, routine, severity, groups, chosen, dark, measure, level):
+    measure = measure or "share"
     chosen = (chosen or [])[:3]
     if len(chosen) < 2:
         return html.Div("Choose two or three to compare, or try the Downtown vs. Oakland shortcut.", className="hint")
     try:
         f = data.Filters.from_inputs(years, routine, severity, groups)
         r, m = data.unit_rates(level, f)
-        cats = data.unit_categories(level, f)
+        cats = data.unit_categories(level, f, measure)
     except DataUnavailable as e:
         return html.Div(str(e), className="empty")
     r = r.set_index("unit")
@@ -923,28 +1098,34 @@ def _compare(years, routine, severity, groups, chosen, dark, level):
             stat("Smoothed rate", f"{row.smoothed:.2f}" if row.inspections else "\u2013",
                  f"{fmt_int(row.inspections)} inspections \u00b7 {row.high_pct:.0f}% high-severity"
                  if row.inspections else "No inspections in these filters"),
+            html.Div(f"{_fmt(row.intensity, '.2f')} inspections per facility per year", className="hint"),
             html.Div(_flag_chip(row.flag), style={"marginTop": "8px"}),
         ]))
 
     c = cats[cats.unit.isin(chosen)]
-    wide = c.pivot(index="violation_category", columns="unit", values="share").reindex(columns=chosen).fillna(0)
-    city = c.groupby("violation_category").city_share.first()
+    if c.empty:
+        return html.Div(cards, className="grid grid-3" if len(chosen) == 3 else "grid grid-2")
+    wide = c.pivot(index="violation_category", columns="unit", values="value").reindex(columns=chosen).fillna(0)
+    city = c.groupby("violation_category").city_value.first()
     top = (wide.max(axis=1) - wide.min(axis=1)).nlargest(10).index[::-1]
+    suffix, ratio_word = _m_unit(measure), ("LQ" if measure == "share" else "rate ratio")
     fig = go.Figure()
     for i, u in enumerate(chosen):
         sub = c[c.unit == u].set_index("violation_category").reindex(top)
         fig.add_trace(go.Bar(
             y=[_short(t, 34) for t in top], x=wide.loc[top, u] * 100, orientation="h", name=r.loc[u, "name"],
             marker=dict(color=theme.SERIES[i], line=dict(color=theme.SURFACE, width=1)),
-            customdata=np.stack([sub.c.fillna(0).astype(int), sub.lq.round(2), sub.z.round(1)], axis=-1),
-            hovertemplate=(f"<b>{r.loc[u, 'name']}</b><br>%{{x:.1f}}% of violations · LQ %{{customdata[1]}} "
-                           "(z = %{customdata[2]})<br>%{customdata[0]:,} citations<extra></extra>"),
+            customdata=np.stack([sub.c.fillna(0).astype(int), [_fmt(v, ".2f") for v in sub.ratio],
+                                 [_sig_word(v) for v in sub.q]], axis=-1),
+            hovertemplate=(f"<b>{r.loc[u, 'name']}</b><br>%{{x:.1f}}{suffix} · {ratio_word} %{{customdata[1]}} "
+                           "vs city (%{customdata[2]})<br>%{customdata[0]:,} citations<extra></extra>"),
         ))
     fig.add_trace(go.Scatter(y=[_short(t, 34) for t in top], x=city.reindex(top) * 100, mode="markers", name="City-wide",
                              marker=dict(symbol="line-ns", size=16, line=dict(color=theme.INK_2, width=2.5)),
-                             hovertemplate="City-wide: %{x:.1f}%<extra></extra>"))
+                             hovertemplate="City-wide: %{x:.1f}" + suffix + "<extra></extra>"))
     fig.update_layout(barmode="group", height=110 + 34 * len(top) * (0.6 + 0.25 * len(chosen)), bargap=0.3,
-                      bargroupgap=0.08, xaxis=dict(ticksuffix="%", title="Share of violations"),
+                      bargroupgap=0.08,
+                      xaxis=dict(ticksuffix="%" if measure == "share" else "", title=_m_axis(measure)),
                       yaxis=dict(showgrid=False), margin=dict(l=8, r=8, t=36, b=8))
     return html.Div([
         html.Div(cards, className="grid grid-3" if len(chosen) == 3 else "grid grid-2"),

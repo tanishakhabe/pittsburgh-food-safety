@@ -2,8 +2,9 @@
 
 Status: **P0 foundation + Q3 complete** on branch `dashboard-foundation`: serving layer, Dash shell with
 light/dark theme, Overview, the full Q3 explorer (rate / high-severity / violation-type / hot-spot map modes,
-search, profile, compare, funnel, ranking, LQ heatmap, Moran's I by violation type, year playback, facility
-points colored by rate), and Q1/Q2 starter pages. Owners for Q3: Luke and Ryan.
+search, profile, compare, funnel, inspection-frequency scatter, ranking, violation-type heatmap with share or
+per-inspection measure, Moran's I by violation type, FDR-corrected significance throughout, year playback,
+facility points colored by rate), and Q1/Q2 starter pages. Owners for Q3: Luke and Ryan.
 
 Implementation notes that differ from the draft below:
 - Funnel limits and CIs use the **per-inspection dispersion index** (variance ÷ mean of violations per inspection,
@@ -13,9 +14,28 @@ Implementation notes that differ from the draft below:
 - Moran's I / LISA are implemented directly in numpy (`dashboard/data.py`) with 999-permutation inference
   instead of PySAL, to avoid the geopandas dependency. Contiguity comes from PostGIS (`ST_DWithin` 0.0002°,
   exported to `dashboard/assets/adjacency.json` by the serving build).
-- First findings (routine inspections, 2014–2025): overall rates do **not** cluster city-wide (I = 0.10, p = 0.14),
-  but there is a local hot spot around Oakland, Squirrel Hill and Lower Lawrenceville, and 13 of 33 violation
-  types cluster significantly (strongest: demonstration of knowledge, cooling food, cold holding temperatures).
+- **Multiple testing:** every family of tests is corrected with the Benjamini–Hochberg false discovery rate
+  (q < 0.05): heatmap / profile / compare cells (family = all cells of units with ≥ 30 inspections), Moran's I
+  across the 33 types, and LISA across the units on the map. Permutations raised from 999 to 9,999 (vectorized),
+  because with 999 the p-value floor of 0.001 sits above the strictest BH threshold for 75 tests.
+- **Two violation-type measures** (page-level "Violation types as" control, drives map, heatmap, Moran's I, hot
+  spots, profile, compare and playback): *share of violations* (LQ, the mix) or *per inspection* (EB-smoothed
+  citations per inspection for each type, rate ratio to the city, tested with the overall dispersion index).
+- **Inspection frequency:** inspections per facility-year (a facility counts in a year if it had any inspection),
+  from a cached aggregate of `serving.fact_inspection`. Shown in the profile, table, compare cards and a
+  frequency-vs-rate scatter with Spearman ρ.
+- First findings (routine inspections, 2014–2025, neighborhoods, FDR-corrected):
+  - Overall rates do **not** cluster city-wide (I = 0.10, p = 0.15). The earlier "hot spot around Oakland and
+    Squirrel Hill" does **not** survive FDR correction: 11 neighborhoods had p < 0.05 uncorrected (the Oakland
+    neighborhoods, both Squirrel Hills, Point Breeze, …), but only Allegheny West remains (a high-among-low
+    outlier, q = 0.015).
+  - Violation types do cluster: **10 of 33** on share of violations (strongest: demonstration of knowledge,
+    cooling food, cold holding temperatures) and **14 of 33** per inspection (strongest: hot holding
+    temperatures, demonstration of knowledge, cooling food). At area level (15 units) none survive.
+  - Heatmap: 175 of 2,475 cells differ significantly from the city mix (415 under the old |z| ≥ 2 rule); 67 cells
+    differ significantly per inspection.
+  - Inspection frequency hardly varies (0.68–1.19 routine inspections per facility-year, city 0.90) and is unrelated
+    to the rate (Spearman ρ = −0.06, p = 0.63), so rate differences are not an artifact of inspection frequency.
 - Dark mode remaps every light palette color in finished figures (`theme.themed`); pages build figures in
   callbacks with `Input("theme", "data")`.
 

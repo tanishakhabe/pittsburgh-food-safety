@@ -12,13 +12,18 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+from scipy.stats import norm, spearmanr
 
 from dashboard.db import query
 
 ASSETS = Path(__file__).resolve().parent / "assets"
 MIN_INSPECTIONS = 30          # below this a unit is shown as "insufficient data"
 Z95, Z998 = 1.96, 3.09        # funnel-plot control limits
+FDR_ALPHA = 0.05              # Benjamini-Hochberg false discovery rate for every family of tests
 SEV_COLS = {"high": "v_high", "medium": "v_medium", "low": "v_low", "unknown": "v_unknown"}
+# How a violation type is measured in a unit. "share": its share of the unit's violations (the mix, which
+# does not depend on how often the unit is inspected). "rate": its citations per inspection.
+TYPE_MEASURES = ("share", "rate")
 
 
 # ---------------------------------------------------------------------------
@@ -44,6 +49,19 @@ def hood_year() -> pd.DataFrame:
 @lru_cache(maxsize=1)
 def hood_category_year() -> pd.DataFrame:
     return query("SELECT * FROM serving.q3_hood_category_year")
+
+
+@lru_cache(maxsize=1)
+def hood_facility_year() -> pd.DataFrame:
+    """Active facilities per neighborhood x year x facility group: facilities with at least one inspection
+    of any purpose that year. Summed over years this is facility-years, the denominator of inspection
+    frequency. A facility has one neighborhood and one group, so sums across rows never double count."""
+    return query("""SELECT f.neighborhood_id, i.year, f.category_group,
+                           count(DISTINCT i.facility_id) AS active_facilities
+                    FROM serving.fact_inspection i
+                    JOIN serving.dim_facility f ON f.facility_id = i.facility_id
+                    WHERE f.in_city
+                    GROUP BY 1, 2, 3""")
 
 
 @lru_cache(maxsize=1)
@@ -90,8 +108,8 @@ def category_groups() -> list[str]:
 
 
 def refresh():
-    for fn in (neighborhoods, geojson, hood_year, hood_category_year, facilities,
-               q1_category_summary, q2_group_summary, overview_kpis):
+    for fn in (neighborhoods, geojson, hood_year, hood_category_year, hood_facility_year, facilities,
+               q1_category_summary, q2_group_summary, overview_kpis, lisa_rates, lisa_category, category_moran):
         fn.cache_clear()
 
 
@@ -114,9 +132,10 @@ class Filters:
                    severities=sev, groups=tuple(groups or ()))
 
 
-def _apply(df: pd.DataFrame, f: Filters) -> pd.DataFrame:
+def _apply(df: pd.DataFrame, f: Filters, purpose: bool = True) -> pd.DataFrame:
+    """Year range, facility groups and (if `purpose`) the routine-only filter."""
     m = df.year.between(*f.years)
-    if f.routine_only:
+    if purpose and f.routine_only:
         m &= df.purpose_group.eq("Routine")
     if f.groups:
         m &= df.category_group.isin(f.groups)
@@ -189,31 +208,118 @@ def unit_rates(level: str, f: Filters) -> tuple[pd.DataFrame, float]:
         [~out.sufficient, out.rate > m + Z95 * se, out.rate < m - Z95 * se],
         ["Insufficient data", "Above city", "Below city"], "Within range")
     out["rank"] = out.smoothed.where(out.sufficient).rank(ascending=False, method="min")
+
+    # Inspection frequency: inspections (same purpose filter as the rate) per active facility-year.
+    fy = _with_unit(_apply(hood_facility_year(), f, purpose=False), level)
+    out["facility_years"] = out.unit.map(fy.groupby("unit").active_facilities.sum()).fillna(0)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        out["intensity"] = np.where(out.facility_years > 0, out.inspections / out.facility_years, np.nan)
+    total_fy = out.facility_years.sum()
+    out["city_intensity"] = out.inspections.sum() / total_fy if total_fy else np.nan
     return out, m
 
 
-def unit_categories(level: str, f: Filters) -> pd.DataFrame:
-    """Long frame unit x violation_category: count, share, city share, location quotient, z-score."""
+def bh_fdr(p) -> np.ndarray:
+    """Benjamini-Hochberg adjusted p-values (q-values). NaNs are ignored and stay NaN."""
+    p = np.asarray(p, dtype=float)
+    q = np.full(p.shape, np.nan)
+    ok = ~np.isnan(p)
+    m = int(ok.sum())
+    if m == 0:
+        return q
+    pv = p[ok]
+    order = np.argsort(pv)
+    adj = pv[order] * m / np.arange(1, m + 1)
+    adj = np.minimum.accumulate(adj[::-1])[::-1]          # enforce monotonicity from the largest p down
+    out = np.empty(m)
+    out[order] = np.minimum(adj, 1.0)
+    q[ok] = out
+    return q
+
+
+def unit_categories(level: str, f: Filters, measure: str = "share") -> pd.DataFrame:
+    """Long frame unit x violation type, with both measures and the selected one's test.
+
+    Always present
+      c, unit_total, inspections, sufficient
+      share, city_share, lq                   mix: share of the unit's violations vs city-wide share
+      rate, smoothed_rate, city_rate          citations of this type per inspection (EB-smoothed per type)
+    Selected `measure` ("share" or "rate")
+      value, city_value, ratio                what the views plot; ratio is LQ or smoothed rate / city rate
+      z, p, q, sig                            two-sided test against the city; q is the Benjamini-Hochberg
+                                              q-value over all cells of units with enough inspections
+    """
+    if measure not in TYPE_MEASURES:
+        raise ValueError(f"unknown violation-type measure: {measure}")
+    r, _ = unit_rates(level, f)
     d = _with_unit(_apply(hood_category_year(), f), level)
     d = d.assign(c=d[[SEV_COLS[s] for s in f.severities]].sum(axis=1))
     t = d.groupby(["unit", "violation_category"], as_index=False).c.sum()
-    if t.empty:
-        return t.assign(share=[], city_share=[], lq=[], z=[], unit_total=[])
-    total = t.c.sum()
-    # complete the grid so absent categories count as 0 (matters for under-representation)
-    grid = pd.MultiIndex.from_product([t.unit.unique(), t.violation_category.unique()],
+    cols = ["unit", "violation_category", "c", "unit_total", "inspections", "sufficient", "share", "city_share",
+            "lq", "rate", "smoothed_rate", "city_rate", "value", "city_value", "ratio", "z", "p", "q", "sig"]
+    inspected = r[r.inspections > 0]
+    if t.empty or inspected.empty:
+        return pd.DataFrame(columns=cols)
+    # Complete the grid over every inspected unit so absent types count as 0 (matters for "under").
+    grid = pd.MultiIndex.from_product([inspected.unit.tolist(), sorted(t.violation_category.unique())],
                                       names=["unit", "violation_category"])
     t = t.set_index(["unit", "violation_category"]).reindex(grid, fill_value=0).reset_index()
+    by_unit = inspected.set_index("unit")
+    t["inspections"] = t.unit.map(by_unit.inspections).astype(float)
+    t["sufficient"] = t.unit.map(by_unit.sufficient).astype(bool)
+
+    # Mix: share and location quotient, tested with the adjusted standardized residual of the
+    # unit x type contingency table.
+    total = t.c.sum()
     row = t.groupby("unit").c.transform("sum")
     col = t.groupby("violation_category").c.transform("sum")
-    expected = row * col / total
     t["unit_total"] = row
-    t["share"] = t.c / row.replace(0, np.nan)
-    t["city_share"] = col / total
-    t["lq"] = t.share / t.city_share
-    denom = np.sqrt(expected * (1 - row / total) * (1 - col / total))
-    t["z"] = (t.c - expected) / denom.replace(0, np.nan)      # adjusted standardized residual
-    return t
+    with np.errstate(divide="ignore", invalid="ignore"):
+        t["share"] = t.c / row.replace(0, np.nan)
+        t["city_share"] = col / total
+        t["lq"] = t.share / t.city_share
+        expected = row * col / total
+        denom = np.sqrt(expected * (1 - row / total) * (1 - col / total))
+        z_share = (t.c - expected) / denom.replace(0, np.nan)
+
+    # Per inspection: raw and empirical-Bayes smoothed rate of each type (one prior per type), tested
+    # against the city rate of that type with the same dispersion index as the overall rate. Citations
+    # of a single type are less bunched than all violations together, so this is conservative.
+    n_total = inspected.inspections.sum()
+    t["rate"] = t.c / t.inspections
+    t["city_rate"] = col / n_total
+    t["smoothed_rate"] = t.rate
+    for _cat, idx in t.groupby("violation_category").groups.items():
+        g = t.loc[idx]
+        _, a, b = _eb_prior(g.c.to_numpy(float), g.inspections.to_numpy(float))
+        if a > 0 and b > 0:
+            t.loc[idx, "smoothed_rate"] = (g.c + a) / (g.inspections + b)
+    phi = float(r.phi.iloc[0])
+    with np.errstate(divide="ignore", invalid="ignore"):
+        exp_rate = t.inspections * t.city_rate
+        z_rate = (t.c - exp_rate) / np.sqrt(phi * exp_rate).replace(0, np.nan)
+
+    if measure == "share":
+        t["value"], t["city_value"], t["ratio"], t["z"] = t.share, t.city_share, t.lq, z_share
+    else:
+        with np.errstate(divide="ignore", invalid="ignore"):
+            ratio = t.smoothed_rate / t.city_rate.replace(0, np.nan)
+        t["value"], t["city_value"], t["ratio"], t["z"] = t.smoothed_rate, t.city_rate, ratio, z_rate
+    t["p"] = 2 * norm.sf(t.z.abs())
+    t["q"] = bh_fdr(t.p.where(t.sufficient))
+    t["sig"] = t.q.lt(FDR_ALPHA)              # NaN q (thin unit or untestable cell) is never significant
+    return t[cols]
+
+
+def intensity_vs_rate(level: str, f: Filters) -> tuple[float, float, int]:
+    """Spearman correlation between inspection frequency and smoothed rate across units with enough
+    inspections. Returns (rho, p, n)."""
+    r, _ = unit_rates(level, f)
+    ok = r[r.sufficient & r.intensity.notna() & r.smoothed.notna()]
+    if len(ok) < 8:
+        return np.nan, np.nan, len(ok)
+    rho, p = spearmanr(ok.intensity, ok.smoothed)
+    return float(rho), float(p), len(ok)
 
 
 def unit_trend(level: str, f: Filters, unit) -> pd.DataFrame:
@@ -254,8 +360,10 @@ def unit_facilities(level: str, unit) -> pd.DataFrame:
 # ---------------------------------------------------------------------------
 # Spatial statistics: Moran's I and LISA (local Moran), permutation inference
 # ---------------------------------------------------------------------------
-PERMUTATIONS = 999
-LISA_ALPHA = 0.05
+# 9,999 permutations give a smallest attainable p of 0.0001, fine enough for the Benjamini-Hochberg
+# thresholds (e.g. 0.05 / 75 for the smallest of ~75 local tests). With 999 the floor (0.001) sits
+# above that threshold, so FDR correction could barely ever reject.
+PERMUTATIONS = 9999
 LISA_CLASSES = ["Hot spot", "Cold spot", "High among low", "Low among high", "Not significant"]
 
 
@@ -287,7 +395,7 @@ def _prepare(level: str, values: pd.Series):
     v = v[keep]
     w = _weights(level, v.index.tolist())
     x = v.to_numpy(float)
-    sd = x.std()
+    sd = x.std() if len(x) else 0.0               # no units with data: callers see n < 8 and stop
     z = (x - x.mean()) / sd if sd > 0 else np.zeros_like(x)
     return v.index, z, w
 
@@ -301,33 +409,40 @@ def global_moran(level: str, values: pd.Series, seed: int = 7) -> tuple[float, f
     zz = z @ z
     obs = z @ w @ z / zz
     rng = np.random.default_rng(seed)
-    zp = np.array([rng.permutation(z) for _ in range(PERMUTATIONS)])
-    sims = np.einsum("pi,ij,pj->p", zp, w, zp) / zz
+    zp = rng.permuted(np.tile(z, (PERMUTATIONS, 1)), axis=1)     # each row an independent shuffle
+    sims = ((zp @ w.T) * zp).sum(axis=1) / zz                   # z' W z for every shuffle
     p = (np.sum(np.abs(sims - sims.mean()) >= abs(obs - sims.mean())) + 1) / (PERMUTATIONS + 1)
     return float(obs), float(p), n
 
 
 def local_moran(level: str, values: pd.Series, seed: int = 7) -> pd.DataFrame:
-    """LISA with conditional permutation (neighbors' values reshuffled, own value fixed)."""
+    """LISA with conditional permutation (own value fixed, neighbors drawn from the other units).
+
+    Pseudo p-values are folded (one-sided in the direction observed), as in PySAL. Clusters are declared
+    on Benjamini-Hochberg q-values across all units, so ~1 in 20 declared clusters is expected to be a
+    false discovery, instead of ~1 in 20 of *all* units. The same random draws are reused for every unit
+    (as PySAL's conditional randomization does), which keeps this fast.
+    """
     idx, z, w = _prepare(level, values)
     n = len(z)
     if n < 8 or not z.any():
-        return pd.DataFrame(columns=["unit", "lisa_i", "lisa_p", "lisa_class"])
+        return pd.DataFrame(columns=["unit", "lisa_i", "lisa_p", "lisa_q", "lisa_class"])
     lag = w @ z
     obs = z * lag
+    card = (w > 0).sum(axis=1)
     rng = np.random.default_rng(seed)
+    draws = rng.random((PERMUTATIONS, n - 1)).argsort(axis=1)[:, :int(card.max())]   # random k-subsets
     p = np.ones(n)
     for i in range(n):
-        k = int((w[i] > 0).sum())
         others = np.delete(z, i)
-        draws = rng.random((PERMUTATIONS, n - 1)).argsort(axis=1)[:, :k]
-        sim = z[i] * others[draws].mean(axis=1)            # row-standardized: lag = mean of neighbors
+        sim = z[i] * others[draws[:, :card[i]]].mean(axis=1)    # row-standardized: lag = mean of neighbors
         extreme = (sim >= obs[i]) if obs[i] >= 0 else (sim <= obs[i])
         p[i] = (extreme.sum() + 1) / (PERMUTATIONS + 1)
+    q = bh_fdr(p)
     cls = np.select([(z > 0) & (lag > 0), (z < 0) & (lag < 0), (z > 0) & (lag < 0), (z < 0) & (lag > 0)],
                     LISA_CLASSES[:4], "Not significant")
-    cls = np.where(p < LISA_ALPHA, cls, "Not significant")
-    return pd.DataFrame({"unit": idx, "lisa_i": obs, "lisa_p": p, "lisa_class": cls})
+    cls = np.where(q < FDR_ALPHA, cls, "Not significant")
+    return pd.DataFrame({"unit": idx, "lisa_i": obs, "lisa_p": p, "lisa_q": q, "lisa_class": cls})
 
 
 @lru_cache(maxsize=64)
@@ -339,26 +454,34 @@ def lisa_rates(level: str, f: Filters, metric: str = "smoothed") -> tuple[pd.Dat
     return local_moran(level, vals), gi, gp
 
 
+def _type_values(c: pd.DataFrame, measure: str) -> pd.Series:
+    """The per-unit value that spatial tests use for one violation type: the raw share (its LQ up to a
+    constant) or the smoothed per-inspection rate."""
+    return c.set_index("unit")["share" if measure == "share" else "smoothed_rate"]
+
+
 @lru_cache(maxsize=64)
-def lisa_category(level: str, f: Filters, category: str) -> tuple[pd.DataFrame, float, float]:
-    """LISA on each unit's share of one violation type (equivalent to its location quotient)."""
-    r, _ = unit_rates(level, f)
-    ok = set(r.loc[r.sufficient, "unit"])
-    c = unit_categories(level, f)
-    vals = c[(c.violation_category == category) & c.unit.isin(ok)].set_index("unit").share
+def lisa_category(level: str, f: Filters, category: str, measure: str = "share"
+                  ) -> tuple[pd.DataFrame, float, float]:
+    """LISA on one violation type, measured as share or per-inspection rate. Returns (frame, global I, p)."""
+    c = unit_categories(level, f, measure)
+    c = c[(c.violation_category == category) & c.sufficient]
+    vals = _type_values(c, measure)
     gi, gp, _ = global_moran(level, vals)
     return local_moran(level, vals), gi, gp
 
 
 @lru_cache(maxsize=64)
-def category_moran(level: str, f: Filters) -> pd.DataFrame:
-    """Global Moran's I of each violation type's share: does that type cluster geographically?"""
-    r, _ = unit_rates(level, f)
-    ok = set(r.loc[r.sufficient, "unit"])
-    c = unit_categories(level, f)
-    c = c[c.unit.isin(ok)]
+def category_moran(level: str, f: Filters, measure: str = "share") -> pd.DataFrame:
+    """Global Moran's I of each violation type (share or per-inspection rate): does it cluster?
+    q is the Benjamini-Hochberg q-value across types; sig = clusters (I > 0) with q < FDR_ALPHA."""
+    c = unit_categories(level, f, measure)
+    c = c[c.sufficient]
     rows = []
     for cat, g in c.groupby("violation_category"):
-        i, p, n = global_moran(level, g.set_index("unit").share)
+        i, p, n = global_moran(level, _type_values(g, measure))
         rows.append({"violation_category": cat, "moran_i": i, "p": p, "n": n, "citations": int(g.c.sum())})
-    return pd.DataFrame(rows).sort_values("moran_i", ascending=False)
+    out = pd.DataFrame(rows, columns=["violation_category", "moran_i", "p", "n", "citations"])
+    out["q"] = bh_fdr(out.p)
+    out["sig"] = out.q.lt(FDR_ALPHA) & out.moran_i.gt(0)
+    return out.sort_values("moran_i", ascending=False)
