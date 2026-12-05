@@ -154,6 +154,7 @@ def category_groups() -> list[str]:
 
 def refresh():
     for fn in (neighborhoods, geojson, hood_year, hood_category_year, hood_facility_year, facilities,
+               facility_year, facility_category_year, facility_points,
                q1_category_summary, q1_recurrence, q1_placard, q1_facility_year, q1_status, q1_nonprofit,
                q1_enforcement, q1_placard_rates, q2_group_summary, q2_group_category, q2_group_severity,
                overview_kpis, lisa_rates, lisa_category, category_moran):
@@ -169,14 +170,15 @@ class Filters:
     routine_only: bool = True
     severities: tuple[str, ...] = ("high", "medium", "low", "unknown")
     groups: tuple[str, ...] = ()          # empty = all facility groups
+    adjust_mix: bool = False              # Q3: compare each unit with what its facility mix predicts
 
     @classmethod
-    def from_inputs(cls, years, routine, severities, groups) -> "Filters":
+    def from_inputs(cls, years, routine, severities, groups, mix=None) -> "Filters":
         lo, hi = year_bounds()
         years = tuple(years) if years else (lo, hi)
         sev = tuple(severities) if severities else tuple(SEV_COLS)
         return cls(years=(int(years[0]), int(years[1])), routine_only=bool(routine),
-                   severities=sev, groups=tuple(groups or ()))
+                   severities=sev, groups=tuple(groups or ()), adjust_mix=bool(mix))
 
 
 def _apply(df: pd.DataFrame, f: Filters, purpose: bool = True) -> pd.DataFrame:
@@ -223,16 +225,28 @@ def _eb_prior(v: np.ndarray, n: np.ndarray) -> tuple[float, float, float]:
 
 
 def unit_rates(level: str, f: Filters) -> tuple[pd.DataFrame, float]:
-    """One row per map unit: rates, smoothed rate, CI, funnel flag and rank. Returns (frame, city_rate)."""
+    """One row per map unit: rates, smoothed rate, CI, funnel flag and rank. Returns (frame, city_rate).
+
+    `expected` is the violations the unit would have at the city rate of each facility group in each year
+    (indirect standardization), and `mix_ratio` = violations / expected. With f.adjust_mix the rate, smoothing,
+    interval and flag are computed on `exposure` = expected / city rate ("mix-weighted inspections") instead
+    of inspections, so `rate` becomes the indirectly standardized rate: city rate x mix_ratio.
+    """
     d = _with_unit(_apply(hood_year(), f), level)
     d = d.assign(v=d[[SEV_COLS[s] for s in f.severities]].sum(axis=1))
+    strata = d.groupby(["category_group", "year"])[["inspections", "v"]].transform("sum")
+    d["expected"] = d.inspections * (strata.v / strata.inspections.where(strata.inspections > 0)).fillna(0)
     agg = d.groupby("unit").agg(inspections=("inspections", "sum"), violations=("v", "sum"),
                                 insp_with_high=("insp_with_high", "sum"), v_repeat=("v_repeat", "sum"),
-                                v_total=("violations", "sum"))
+                                v_total=("violations", "sum"), expected=("expected", "sum"))
     out = units(level).merge(agg, left_on="unit", right_index=True, how="left").fillna(
-        {"inspections": 0, "violations": 0, "insp_with_high": 0, "v_repeat": 0, "v_total": 0})
+        {"inspections": 0, "violations": 0, "insp_with_high": 0, "v_repeat": 0, "v_total": 0, "expected": 0})
 
-    n, v = out.inspections.to_numpy(float), out.violations.to_numpy(float)
+    city = out.violations.sum() / out.inspections.sum() if out.inspections.sum() else 0.0
+    with np.errstate(divide="ignore", invalid="ignore"):
+        out["mix_ratio"] = np.where(out.expected > 0, out.violations / out.expected, np.nan)
+    out["exposure"] = out.expected / city if (f.adjust_mix and city) else out.inspections
+    n, v = out.exposure.to_numpy(float), out.violations.to_numpy(float)
     m, a, b = _eb_prior(v, n)
     # Dispersion index of violations per inspection (variance / mean, city-wide under these filters).
     # Violations arrive in bunches, so plain Poisson intervals would be far too narrow. Computed on all
@@ -246,7 +260,7 @@ def unit_rates(level: str, f: Filters) -> tuple[pd.DataFrame, float]:
         half = Z95 * np.sqrt(phi * np.maximum(out.rate, 0) / n)
         out["ci_lo"] = np.where(n > 0, np.maximum(out.rate - half, 0), np.nan)
         out["ci_hi"] = np.where(n > 0, np.where(v > 0, out.rate + half, 3 * phi / n), np.nan)
-        out["high_pct"] = np.where(n > 0, 100 * out.insp_with_high / n, np.nan)
+        out["high_pct"] = np.where(out.inspections > 0, 100 * out.insp_with_high / out.inspections, np.nan)
         out["repeat_pct"] = np.where(out.v_total > 0, 100 * out.v_repeat / out.v_total, np.nan)
         se = np.sqrt(phi * m / n)
     out["sufficient"] = out.inspections >= MIN_INSPECTIONS
@@ -402,6 +416,88 @@ def unit_facilities(level: str, unit) -> pd.DataFrame:
         ids = neighborhoods().loc[lambda h: h.area_group == unit, "neighborhood_id"]
         return fac[fac.neighborhood_id.isin(ids)]
     return fac[fac.neighborhood_id == unit]
+
+
+# ---------------------------------------------------------------------------
+# Facility drill-down (map points and the facility card)
+# ---------------------------------------------------------------------------
+# Read straight from the fact tables, so the Q3 points need no extra serving table. Loaded on first use.
+@lru_cache(maxsize=1)
+def facility_year() -> pd.DataFrame:
+    """City facilities x year x purpose group: inspections and violations by severity."""
+    return query("""SELECT i.facility_id, i.year, i.purpose_group, count(*) AS inspections,
+                           sum(i.n_violations) AS violations, sum(i.n_high) AS v_high, sum(i.n_medium) AS v_medium,
+                           sum(i.n_low) AS v_low, sum(i.n_unknown) AS v_unknown, sum(i.n_repeat) AS v_repeat,
+                           max(i.inspection_date) AS last_inspection
+                    FROM serving.fact_inspection i
+                    JOIN serving.dim_facility f ON f.facility_id = i.facility_id
+                    WHERE f.in_city
+                    GROUP BY 1, 2, 3""")
+
+
+@lru_cache(maxsize=1)
+def facility_category_year() -> pd.DataFrame:
+    """City facilities x year x purpose group x violation type: citations by severity."""
+    return query("""SELECT v.facility_id, v.year, i.purpose_group, v.violation_category,
+                           count(*) FILTER (WHERE v.severity = 'high')    AS v_high,
+                           count(*) FILTER (WHERE v.severity = 'medium')  AS v_medium,
+                           count(*) FILTER (WHERE v.severity = 'low')     AS v_low,
+                           count(*) FILTER (WHERE v.severity = 'unknown') AS v_unknown
+                    FROM serving.fact_violation v
+                    JOIN serving.fact_inspection i ON i.inspection_id = v.inspection_id
+                    JOIN serving.dim_facility f    ON f.facility_id = v.facility_id
+                    WHERE f.in_city
+                    GROUP BY 1, 2, 3, 4""")
+
+
+def _facility_filter(df: pd.DataFrame, f: Filters) -> pd.DataFrame:
+    m = df.year.between(*f.years)
+    if f.routine_only:
+        m &= df.purpose_group.eq("Routine")
+    return df[m]
+
+
+@lru_cache(maxsize=16)
+def facility_points(f: Filters) -> pd.DataFrame:
+    """One row per city facility inspected under the filters (years, routine, severity, facility group):
+    location, inspections, violations, rate, the city rate for its facility group, and its most cited types
+    (`top_types`, HTML lines for the map tooltip)."""
+    fac = facilities()
+    if f.groups:
+        fac = fac[fac.category_group.isin(f.groups)]
+    sev = [SEV_COLS[x] for x in f.severities]
+    fy = _facility_filter(facility_year(), f)
+    fy = fy[fy.facility_id.isin(fac.facility_id)].assign(v=lambda x: x[sev].sum(axis=1))
+    agg = fy.groupby("facility_id").agg(inspections=("inspections", "sum"), violations=("v", "sum"),
+                                        v_high=("v_high", "sum"), last_inspection=("last_inspection", "max"))
+    out = fac.drop(columns=["inspections", "violations", "v_high", "last_inspection"]).merge(
+        agg, left_on="facility_id", right_index=True)
+    out = out[out.inspections > 0]
+    out["rate"] = out.violations / out.inspections
+    grp = out.groupby("category_group")[["violations", "inspections"]].sum()
+    out["group_rate"] = out.category_group.map(grp.violations / grp.inspections)
+
+    c = _facility_filter(facility_category_year(), f)
+    c = c[c.facility_id.isin(out.facility_id)].assign(v=lambda x: x[sev].sum(axis=1))
+    t = c.groupby(["facility_id", "violation_category"], as_index=False).v.sum()
+    t = t[t.v > 0].sort_values(["facility_id", "v", "violation_category"], ascending=[True, False, True])
+    t["line"] = t.violation_category + " \u00d7" + t.v.astype(str)
+    top = t.groupby("facility_id").head(3).groupby("facility_id").line.agg("<br>".join)
+    out["top_types"] = out.facility_id.map(top).fillna("No violations cited")
+    hoods = neighborhoods().set_index("neighborhood_id").neighborhood
+    out["neighborhood"] = out.neighborhood_id.map(hoods).fillna("")
+    return out.reset_index(drop=True)
+
+
+def facility_detail(facility_id: int) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Every inspection and every violation of one facility (all years and purposes; the page filters)."""
+    insp = query("""SELECT inspection_id, inspection_date, year, purpose, purpose_group, placard, n_violations,
+                           n_high, n_medium, n_low, n_unknown, n_repeat
+                    FROM serving.fact_inspection WHERE facility_id = :fid ORDER BY inspection_date""",
+                 {"fid": int(facility_id)})
+    viol = query("""SELECT inspection_id, violation_category, severity, is_repeat
+                    FROM serving.fact_violation WHERE facility_id = :fid""", {"fid": int(facility_id)})
+    return insp, viol
 
 
 # ---------------------------------------------------------------------------

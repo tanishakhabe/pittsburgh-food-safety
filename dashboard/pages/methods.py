@@ -9,7 +9,7 @@ dash.register_page(__name__, path="/methods", name="Methods", title="Methods · 
 
 SECTIONS = [("pipeline", "Data pipeline"), ("definitions", "Definitions"), ("q1", "Violations and permits"),
             ("rates", "Rates and smoothing"),
-            ("funnel", "Inspection frequency"), ("lq", "Violation types"), ("multiple", "Multiple testing"),
+            ("funnel", "Inspection frequency"), ("mix", "Facility mix"), ("lq", "Violation types"), ("multiple", "Multiple testing"),
             ("clustering", "Spatial clustering"), ("limits", "Limitations")]
 
 
@@ -128,6 +128,21 @@ def layout(**_):
                             "mean that frequency and the violation rate move together, so rate differences could "
                             "partly reflect how areas are inspected."]),
 
+                    _h("mix", "Adjusting for facility mix"),
+                    html.P(["Facility types differ in how many violations they get: full-service restaurants "
+                            "average about 5 per routine inspection, while schools, bars and mobile vendors average "
+                            "about 1.4 to 2.2. A neighborhood full of restaurants can therefore look worse only "
+                            "because of what is there. The ", html.B("Facility mix: Adjust rates"), " switch uses ",
+                            html.B("indirect standardization"), ". Each neighborhood's expected violations are its "
+                            "inspections in each facility group and year, times the city rate for that group and "
+                            "year. The mix ratio is observed violations divided by expected (1.2 = 20% more than "
+                            "its facilities predict). The adjusted rate is the city rate times that ratio, smoothed, "
+                            "tested and drawn in the funnel plot the same way as the raw rate, with “mix-weighted "
+                            "inspections” (expected violations divided by the city rate) in place of inspections."]),
+                    html.P("The Q3a answer reports both versions whatever the switch says, and lists the "
+                           "neighborhoods whose flag changes. Violation-type views are not mix-adjusted; filter to one "
+                           "facility group to compare like with like there."),
+
                     _h("lq", "Violation types: two measures"),
                     html.P("The “Violation types as” control switches every violation-type view (map, "
                            "heatmap, clustering, profile and comparison) between two measures that answer different "
@@ -187,9 +202,12 @@ def layout(**_):
                         html.Li("Inspection frequency counts only facilities inspected in a given year, because the "
                                 "data has no reliable record of which facilities were open. Inspector practice may "
                                 "also differ by area: rates describe what was cited, not underlying risk."),
-                        html.Li("Differences in facility mix (e.g. more restaurants with liquor in one area) can look "
-                                "like neighborhood differences. Use the facility-group filter to compare like with "
-                                "like."),
+                        html.Li("Facility-mix adjustment uses 13 facility groups, so differences within a group "
+                                "(e.g. a fine-dining restaurant vs. a pizza counter) remain. Violation-type views are "
+                                "not mix-adjusted; use the facility-group filter to compare like with like."),
+                        html.Li("Facility dots and facility cards show one facility's raw record. With a handful of "
+                                "inspections a facility's rate is noisy and is not smoothed; read it next to its "
+                                "inspection count and group average."),
                     ]),
                     html.P(["Back to the ", dcc.Link("neighborhood map", href="/q3"), "."],
                            style={"marginTop": "24px"}),

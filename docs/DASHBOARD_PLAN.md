@@ -4,7 +4,8 @@ Status: **P0 foundation + Q3 complete** on branch `dashboard-foundation`: servin
 light/dark theme, Overview, the full Q3 explorer (rate / high-severity / violation-type / hot-spot map modes,
 search, profile, compare, funnel, inspection-frequency scatter, ranking, violation-type heatmap with share or
 per-inspection measure, Moran's I by violation type, FDR-corrected significance throughout, year playback,
-facility points colored by rate), the full Q1 page (§3.1), and Q2 rate/category/severity dashboard. Rebuild the serving
+filter-aware facility points with a violations tooltip and a click-through facility card, a facility-mix
+(indirect standardization) switch, and Q3a–c answer sections computed from the filters), the full Q1 page (§3.1), and Q2 rate/category/severity dashboard. Rebuild the serving
 schema after updating Q2 SQL before running the dashboard. Owners for Q3: Luke and Ryan.
 
 Implementation notes that differ from the draft below:
@@ -269,7 +270,8 @@ The page can then aggregate at neighborhood **or** area level with one toggle. T
 | **Pin** (up to 3) | Compare strip appears. Pre-built quick pick: "Downtown vs. Oakland" |
 | Map mode **Hot spots** | LISA classes: red = High–High, blue = Low–Low, light = outliers, grey = not significant |
 | Year slider ▶ play | Animates the choropleth by year (precomputed per-year table, so it stays smooth) |
-| Facility points toggle | Dots for facilities in view, sized by inspections, colored by their violation rate. Only loads when zoomed in |
+| Facility points toggle | Dots for city facilities inspected under the filters, colored by their violation rate. Hover: inspections, rate vs. its facility-group average, top 3 violation types. Click: facility card (inspection history stacked by severity with enforcement markers, violation types cited). Read from the fact tables, so no extra serving table |
+| Facility mix switch | Rates become indirectly standardized (expected = inspections × city rate of the facility group and year); map, funnel, table, compare and hot spots follow |
 | Filters | Recompute from `serving.q3_hood_year_*` tables (small: 90 hoods × 12 years × filters). Cached with `flask-caching` |
 
 Selection state lives in a `dcc.Store` so every component reacts to one source of truth.

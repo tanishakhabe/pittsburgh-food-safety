@@ -241,6 +241,14 @@ h2.subq-title { font-size: 19px; font-weight: 650; letter-spacing: -0.015em; mar
 p.subq-answer { color: var(--ink-2); font-size: 14.5px; line-height: 1.65; margin: 6px 0 0; }
 p.subq-answer b { color: var(--ink); font-weight: 600; }
 .data-note { color: var(--muted); font-size: 13px; line-height: 1.6; max-width: 920px; margin: 4px 0 0; }
+/* Q3 facility card (opened from a facility dot on the map) */
+.facility-card { scroll-margin-top: 72px; }
+.facility-card .panel-head .grow { min-width: 0; flex: 1; }
+.facility-card .profile-area { margin-bottom: 8px; }
+.facility-card .chips { margin-bottom: 4px; }
+.fac-stats { border: 1px solid var(--grid); border-radius: 8px; box-shadow: none; margin: 4px 0 0; }
+.fac-stats > .stat { padding: 12px 16px; }
+.fac-stats .stat-value { font-size: 18px; }
 
 /* ---------- Overview ---------- */
 .question-card { display: flex; flex-direction: column; }
