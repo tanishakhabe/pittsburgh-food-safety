@@ -4,7 +4,7 @@ Status: **P0 foundation + Q3 complete** on branch `dashboard-foundation`: servin
 light/dark theme, Overview, the full Q3 explorer (rate / high-severity / violation-type / hot-spot map modes,
 search, profile, compare, funnel, inspection-frequency scatter, ranking, violation-type heatmap with share or
 per-inspection measure, Moran's I by violation type, FDR-corrected significance throughout, year playback,
-facility points colored by rate), Q1 starter page, and Q2 rate/category/severity dashboard. Rebuild the serving
+facility points colored by rate), the full Q1 page (§3.1), and Q2 rate/category/severity dashboard. Rebuild the serving
 schema after updating Q2 SQL before running the dashboard. Owners for Q3: Luke and Ryan.
 
 Implementation notes that differ from the draft below:
@@ -54,8 +54,8 @@ Implementation notes that differ from the draft below:
 | Severity | low 67% · medium 17.5% · high 10% · unknown 5.6% | Severity filter + "high-severity rate" metric. |
 | Facilities in a city neighborhood | 11,030 of 29,857 with coordinates | Q3 is **City of Pittsburgh only**. Q1/Q2 can stay county-wide. |
 | Thin neighborhoods | e.g. Chartiers City, Bon Air, St. Clair: 0 inspections. Arlington Heights: 5 | Raw rates there are noise. Needs smoothing + a minimum-sample rule (§4.2). |
-| Nonprofit status | **No column for it.** Categories with `/Fee Exempt` or `/Exempt` (child food service, boarding homes, school kitchens) are the best proxy | Q1 sub-question needs a documented proxy (§3.1). |
-| Permit status | `inspections.placard` (Inspected & Permitted, Permit denied, Consumer Alert, Ordered To Close, Closure/…) + `facilities.status_code` | Q1 permit-status analysis. |
+| Nonprofit status | **No column in the 2014–2025 files.** The WPRDC 2025-present inspections file has `nonprofit` (Yes/No); `serving/fetch_nonprofit.py` matches it to legacy facilities by name, address and opening date (5,323 facilities, 855 nonprofit). Fee-exempt categories cover only 26 inspected facilities, too few to use | Q1d (§3.1). |
+| Permit status | `inspections.placard` (Inspected & Permitted, Permit denied, Consumer Alert, Ordered To Close, Closure/…) + `facilities.status_code`. WPRDC documents status 1 = active and 7 = out of business only: it is the facility's *current operational* status, not its permit status | Q1c (§3.1). |
 | Facility categories | ~70 raw values, with chain/non-chain, liquor/no-liquor variants and an encoding glitch (`Mobile � Tier I`) | Q2 needs a `category_group` mapping (bar, restaurant, café/bakery, grocery, mobile, institutional, …). |
 | Inspection purpose | Initial 69.6k, Reinspection 17.6k, COVID-19 ~10k, Complaint 5.3k, … | Complaint inspections and reinspections inflate violation counts. Rates should default to **routine inspections only** (§4.2). |
 | Polygon size | 24,718 vertices total | Simplify once for the browser (§2.3). |
@@ -158,14 +158,24 @@ Built by `serving/build_serving.py`. It drops and rebuilds like the notebook doe
 
 ### 3.1 Q1: Common and recurring violations; permit and nonprofit status
 
-Mart tables: `serving.q1_category_summary`, `serving.q1_recurrence`, `serving.q1_by_permit_status`, `serving.q1_by_exempt_status`.
+Mart tables (`serving/10_q1_violations.sql`): `q1_category_summary` (per type: citations by severity, routine
+prevalence, facilities cited at 2+ inspections), `q1_recurrence` (per type: cited again at the next routine
+inspection vs. the baseline share), `q1_placard` (facility × inspection outcome), `q1_facility_year` (facility ×
+year: routine inspections and violations, group, status code, nonprofit flag, first enforcement action, and the
+counts before it). Reference: `serving.ref_facility_nonprofit` from `serving/facility_nonprofit.csv`.
 
-Page sketch:
-- KPI row: total violations, inspections, avg per inspection, % repeat.
-- Top-N violation categories (horizontal bar, stacked by severity).
-- Recurrence: for each category, % of facilities cited for it at ≥2 inspections, and the median gap between repeats. Ranked bar + a "repeat chain" view per facility.
-- Permit status: violation rate by placard outcome. Do facilities that later get *Permit denied* / *Ordered To Close* have higher prior violation rates?
-- Nonprofit: fee-exempt vs. not, comparing like with like (within the same category family). Clearly labeled as a proxy.
+Page (one section per sub-question, each opening with an answer computed from the data):
+- KPI row: violations, types, violations per routine inspection, % repeat citations, facilities ever given a
+  Consumer Alert or closure.
+- Q1a: top 15 types by citations, stacked by severity, labelled with the share of routine inspections citing it.
+- Q1b: cited again at the next routine inspection vs. the baseline share (dumbbell, labelled with the ratio), and
+  facilities cited at 2+ inspections (the teammate's measure, labelled with the share of facilities ever cited).
+- Q1c: rate by inspection outcome (placard); rate *before* a facility's first Consumer Alert or closure vs. never
+  given one; rate by current status code (the teammate's measure, relabelled active / out of business).
+- Q1d: nonprofit vs. for-profit within each facility group, and the pooled → same group → same group-and-year
+  rate ratios.
+- Statistics: facility-clustered 95% CIs (ratio-estimator SE); Mantel–Haenszel rate ratios within facility group ×
+  year with a 1,000-replicate facility bootstrap CI (`dashboard/data.py`, Q1 section).
 
 ### 3.2 Q2: Facility categories
 
@@ -303,7 +313,8 @@ Notebook vs. scripts: the serving build lives in `serving/` scripts (not the not
 ## 6. Open questions for the team
 
 1. **`rating = 'N'`**: what does it mean in the ACHD data? (Plan: exclude from violation counts until confirmed.)
-2. **Nonprofit proxy**: is "fee-exempt category" acceptable for Q1, and documented as a proxy?
+2. **Nonprofit status**: resolved by matching the 2025-present file's `nonprofit` field (§3.1). It is a 2025
+   snapshot, so it covers facilities still operating in 2025 and assumes status did not change.
 3. **Read-only DB role**: who can create `dashboard_ro`, and then rotate the shared password?
 4. **Category groups (Q2)** and **area groups (Q3)**: agree on both CSVs before building marts.
 5. **Hosting**: local only for the demo, or a hosted URL? (Changes nothing in code; affects where env vars are set.)

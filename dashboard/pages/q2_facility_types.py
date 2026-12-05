@@ -161,7 +161,6 @@ def layout(**_):
             "Research question 2",
             "Violations by facility type",
             "Compare routine violation rates and the mix of violation types and severity across facility groups.",
-            badge="Updated",
         ),
         html.Div(id="q2-rate-extremes", className="card stat-strip"),
         panel(

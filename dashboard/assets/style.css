@@ -234,6 +234,14 @@ p.panel-sub { color: var(--muted); font-size: 13px; margin: 3px 0 0; line-height
 .compare-name { font-weight: 600; font-size: 14px; display: flex; align-items: center; gap: 8px; }
 .compare-name .dot { width: 10px; height: 10px; border-radius: 3px; flex: none; }
 
+/* ---------- Research-question sections (Q1) ---------- */
+.subq { margin: 32px 0 14px; max-width: 920px; }
+.subq .eyebrow { margin-bottom: 4px; }
+h2.subq-title { font-size: 19px; font-weight: 650; letter-spacing: -0.015em; margin: 0; }
+p.subq-answer { color: var(--ink-2); font-size: 14.5px; line-height: 1.65; margin: 6px 0 0; }
+p.subq-answer b { color: var(--ink); font-weight: 600; }
+.data-note { color: var(--muted); font-size: 13px; line-height: 1.6; max-width: 920px; margin: 4px 0 0; }
+
 /* ---------- Overview ---------- */
 .question-card { display: flex; flex-direction: column; }
 .question-card .q-num { color: var(--muted); font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }

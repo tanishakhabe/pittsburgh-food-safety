@@ -82,6 +82,9 @@ def main():
                        WHERE NOT EXISTS (SELECT 1 FROM serving.ref_area_group a WHERE a.neighborhood = n.neighborhood)""")
         if (unmapped := cur.fetchone()[0]):
             raise RuntimeError(f"{unmapped} neighborhoods missing from area_groups.csv")
+        # Derived by serving/fetch_nonprofit.py from the WPRDC 2025-present file (Q1 nonprofit status)
+        load_ref(cur, "ref_facility_nonprofit", "facility_nonprofit.csv",
+                 "facility_id BIGINT PRIMARY KEY, nonprofit BOOLEAN NOT NULL, match_method TEXT NOT NULL")
 
         print("2. Serving SQL")
         for sql_file in sorted(SERVING_DIR.glob("*.sql")):

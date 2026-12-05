@@ -12,6 +12,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+from scipy import sparse
 from scipy.stats import norm, spearmanr
 
 from dashboard.db import query
@@ -76,6 +77,23 @@ def q1_category_summary() -> pd.DataFrame:
 
 
 @lru_cache(maxsize=1)
+def q1_recurrence() -> pd.DataFrame:
+    d = query("SELECT * FROM serving.q1_recurrence")
+    return d.assign(recur=d.cited_again_next / d.cited_with_next, base=d.cited_with_prev / d.routine_with_prev,
+                    lift=lambda x: x.recur / x.base)
+
+
+@lru_cache(maxsize=1)
+def q1_placard() -> pd.DataFrame:
+    return query("SELECT * FROM serving.q1_placard")
+
+
+@lru_cache(maxsize=1)
+def q1_facility_year() -> pd.DataFrame:
+    return query("SELECT * FROM serving.q1_facility_year")
+
+
+@lru_cache(maxsize=1)
 def q2_group_summary() -> pd.DataFrame:
     return query("SELECT * FROM serving.q2_group_summary")
 
@@ -136,7 +154,8 @@ def category_groups() -> list[str]:
 
 def refresh():
     for fn in (neighborhoods, geojson, hood_year, hood_category_year, hood_facility_year, facilities,
-               q1_category_summary, q2_group_summary, q2_group_category, q2_group_severity,
+               q1_category_summary, q1_recurrence, q1_placard, q1_facility_year, q1_status, q1_nonprofit,
+               q1_enforcement, q1_placard_rates, q2_group_summary, q2_group_category, q2_group_severity,
                overview_kpis, lisa_rates, lisa_category, category_moran):
         fn.cache_clear()
 
@@ -513,3 +532,122 @@ def category_moran(level: str, f: Filters, measure: str = "share") -> pd.DataFra
     out["q"] = bh_fdr(out.p)
     out["sig"] = out.q.lt(FDR_ALPHA) & out.moran_i.gt(0)
     return out.sort_values("moran_i", ascending=False)
+
+
+# ---------------------------------------------------------------------------
+# Q1 statistics: facility-clustered rates and stratified (Mantel-Haenszel) rate ratios
+# ---------------------------------------------------------------------------
+Q1_MIN_FACILITIES = 20      # fewer facilities: the level is shown, without a confidence interval
+BOOT_REPS = 1000            # facility bootstrap replicates for rate-ratio intervals
+STATUS_LABELS = {1: "Active", 7: "Out of business"}   # the only status codes WPRDC documents
+
+
+def cluster_rates(df: pd.DataFrame, by: list[str], v: str = "violations", n: str = "inspections") -> pd.DataFrame:
+    """Violations per inspection for each level of `by`, with a 95% CI that treats facilities as clusters.
+
+    A facility's inspections are not independent (the same kitchen, the same habits), so the standard error
+    is the ratio-estimator (linearization) one over facility totals, not a Poisson one over inspections.
+    """
+    f = df[df[n] > 0].groupby([*by, "facility_id"], dropna=False)[[v, n]].sum().reset_index()
+    rows = []
+    for key, g in f.groupby(by, dropna=False):
+        key = key if isinstance(key, tuple) else (key,)
+        V, N, k = float(g[v].sum()), float(g[n].sum()), len(g)
+        r = V / N
+        se = np.sqrt(k / (k - 1) * ((g[v] - r * g[n]) ** 2).sum()) / N if k > 1 else np.nan
+        rows.append({**dict(zip(by, key)), "facilities": k, "inspections": int(N), "violations": int(V),
+                     "rate": r, "se": se})
+    out = pd.DataFrame(rows)
+    out["sufficient"] = out.facilities >= Q1_MIN_FACILITIES
+    out["lo"] = np.where(out.sufficient, np.maximum(out.rate - Z95 * out.se, 0), np.nan)
+    out["hi"] = np.where(out.sufficient, out.rate + Z95 * out.se, np.nan)
+    return out
+
+
+def mh_rate_ratio(df: pd.DataFrame, exposed: pd.Series, reference: pd.Series,
+                  strata=("category_group", "year"), v: str = "violations", n: str = "inspections",
+                  seed: int = 7) -> dict:
+    """Rate ratio of `exposed` vs `reference` rows compared within strata (same facility group and year).
+
+    Mantel-Haenszel estimator: sum_s a_s N0_s / T_s  /  sum_s b_s N1_s / T_s, where a, b are violations and
+    N1, N0 inspections of the exposed and reference rows in stratum s, T = N0 + N1. Strata holding only one
+    side drop out. The 95% interval is a facility-cluster bootstrap (Poisson weights per facility).
+    Returns rr, lo, hi, p (bootstrap, two-sided), crude ratio, facility counts and `coverage`: the share of
+    exposed inspections that sit in strata that also have reference inspections.
+    """
+    keep = (exposed | reference) & (df[n] > 0)
+    d = df[keep]
+    x = exposed[keep].to_numpy().astype(int)
+    fac, f_idx = np.unique(d.facility_id.to_numpy(), return_inverse=True)
+    s_idx = d.groupby(list(strata)).ngroup().to_numpy()
+    n_s = int(s_idx.max()) + 1
+    col = s_idx * 2 + x
+    shape = (len(fac), 2 * n_s)
+    mv = sparse.csr_matrix((d[v].to_numpy(float), (f_idx, col)), shape=shape)
+    mn = sparse.csr_matrix((d[n].to_numpy(float), (f_idx, col)), shape=shape)
+
+    def mh(vv, nn):
+        vv, nn = vv.reshape(*vv.shape[:-1], n_s, 2), nn.reshape(*nn.shape[:-1], n_s, 2)
+        t = nn.sum(-1)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            num = np.nansum(np.where(t > 0, vv[..., 1] * nn[..., 0] / t, 0), -1)
+            den = np.nansum(np.where(t > 0, vv[..., 0] * nn[..., 1] / t, 0), -1)
+            return num / den
+
+    v0, n0 = np.asarray(mv.sum(0)).ravel(), np.asarray(mn.sum(0)).ravel()
+    rr = float(mh(v0, n0))
+    rng = np.random.default_rng(seed)
+    boot = []
+    for _ in range(BOOT_REPS // 100):                     # chunks keep the weight matrix small
+        w = rng.poisson(1.0, (len(fac), 100)).astype(np.float32)
+        boot.append(mh(np.asarray(mv.T @ w).T, np.asarray(mn.T @ w).T))
+    boot = np.concatenate(boot)
+    boot = boot[np.isfinite(boot) & (boot > 0)]
+    lb = np.log(boot)
+    p = min(1.0, 2 * min((lb <= 0).mean(), (lb >= 0).mean()) + 1 / (len(lb) + 1))
+    vs, ns = v0.reshape(n_s, 2), n0.reshape(n_s, 2)
+    both = (ns > 0).all(axis=1)
+    return {"rr": rr, "lo": float(np.percentile(boot, 2.5)), "hi": float(np.percentile(boot, 97.5)), "p": p,
+            "crude": (vs[:, 1].sum() / ns[:, 1].sum()) / (vs[:, 0].sum() / ns[:, 0].sum()),
+            "exposed_facilities": int(d.loc[x == 1, "facility_id"].nunique()),
+            "reference_facilities": int(d.loc[x == 0, "facility_id"].nunique()),
+            "coverage": float(ns[both, 1].sum() / ns[:, 1].sum())}
+
+
+@lru_cache(maxsize=1)
+def q1_placard_rates() -> pd.DataFrame:
+    return cluster_rates(q1_placard(), ["placard_code", "placard"]).sort_values("placard_code")
+
+
+@lru_cache(maxsize=1)
+def q1_enforcement() -> tuple[pd.DataFrame, dict]:
+    """Routine violation rate BEFORE a facility's first Consumer Alert or closure, vs facilities never given one."""
+    fy = q1_facility_year()
+    d = fy.assign(history=fy.first_enforcement.fillna("Never"))
+    rates = cluster_rates(d, ["history"], v="pre_violations", n="pre_inspections")
+    cmp = mh_rate_ratio(d, fy.first_enforcement.notna(), fy.first_enforcement.isna(),
+                        v="pre_violations", n="pre_inspections")
+    return rates, cmp
+
+
+@lru_cache(maxsize=1)
+def q1_status() -> tuple[pd.DataFrame, dict]:
+    """Rates by current facility status (out of business vs active), and their same-group-and-year ratio."""
+    fy = q1_facility_year()
+    code = fy.status_code.astype("Int64")
+    d = fy.assign(status=code.map(STATUS_LABELS).fillna("Code " + code.astype(str) + " (undocumented)"))
+    return cluster_rates(d, ["status_code", "status"]), mh_rate_ratio(d, code.eq(7).fillna(False),
+                                                                     code.eq(1).fillna(False))
+
+
+@lru_cache(maxsize=1)
+def q1_nonprofit() -> tuple[pd.DataFrame, pd.DataFrame, dict, dict]:
+    """Nonprofit vs for-profit: overall rates, rates within each facility group, the ratio adjusted for
+    facility group and year, and the ratio adjusted for facility group only."""
+    fy = q1_facility_year()
+    d = fy[fy.nonprofit.notna()].copy()
+    d["nonprofit"] = d.nonprofit.astype(bool)
+    d["owner"] = np.where(d.nonprofit, "Nonprofit", "For-profit")
+    return (cluster_rates(d, ["owner"]), cluster_rates(d, ["category_group", "owner"]),
+            mh_rate_ratio(d, d.nonprofit, ~d.nonprofit),
+            mh_rate_ratio(d, d.nonprofit, ~d.nonprofit, strata=("category_group",)))

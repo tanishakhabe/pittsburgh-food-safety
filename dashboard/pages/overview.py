@@ -74,7 +74,8 @@ def layout(**_):
                         "enforced. Every quality check is logged in meta.dq_log."),
                 html.Li("A violation is a row rated V. Rows rated N are excluded until their meaning is confirmed."),
                 html.Li("Neighborhood results cover facilities inside City of Pittsburgh boundaries only."),
-                html.Li("Nonprofit status is not in the source; fee-exempt facility categories stand in for it."),
+                html.Li("Nonprofit status comes from the 2025-present inspections file, matched to facilities by name "
+                        "and address."),
                 html.Li(["Definitions and statistical methods are on the ", dcc.Link("Methods", href="/methods"),
                          " page."]),
             ]),

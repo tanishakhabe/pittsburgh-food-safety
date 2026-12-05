@@ -7,7 +7,8 @@ from dashboard.components import page_header
 
 dash.register_page(__name__, path="/methods", name="Methods", title="Methods · Pittsburgh Food Safety", order=99)
 
-SECTIONS = [("pipeline", "Data pipeline"), ("definitions", "Definitions"), ("rates", "Rates and smoothing"),
+SECTIONS = [("pipeline", "Data pipeline"), ("definitions", "Definitions"), ("q1", "Violations and permits"),
+            ("rates", "Rates and smoothing"),
             ("funnel", "Inspection frequency"), ("lq", "Violation types"), ("multiple", "Multiple testing"),
             ("clustering", "Spatial clustering"), ("limits", "Limitations")]
 
@@ -53,11 +54,52 @@ def layout(**_):
                         html.Dd("The Health Department's high, medium or low rating of the violated item. Unknown "
                                 "means the source left it blank."),
                         html.Dt("Repeat violation"),
-                        html.Dd("The same violation type cited at the facility's previous inspection."),
+                        html.Dd("The same violation type cited at the facility's previous inspection (any purpose)."),
                         html.Dt("Neighborhood and area"),
                         html.Dd("Facilities are placed in a City of Pittsburgh neighborhood by point-in-polygon. "
                                 "Areas group the 90 neighborhoods into 15 larger districts (serving/area_groups.csv)."),
                     ]),
+
+                    _h("q1", "Violations, recurrence, permits and nonprofits (Q1)"),
+                    html.P("Most-common counts include every citation, whatever the inspection purpose. Each type "
+                           "is cited at most once per inspection, so a type's citations at routine inspections "
+                           "divided by all routine inspections is the share of inspections that cite it. Rates "
+                           "are violations per routine inspection, county-wide."),
+                    html.Dl([
+                        html.Dt("Recurrence at the next inspection"),
+                        html.Dd("For every routine inspection that cites a type and is followed by another routine "
+                                "inspection of the same facility: does that next inspection cite it again? This is "
+                                "compared with the share of all routine inspections (that have a previous one) "
+                                "citing the type. Their ratio says how much more likely the type is once a facility "
+                                "has been cited for it."),
+                        html.Dt("Facilities with repeated citations"),
+                        html.Dd("Facilities cited for the type at two or more inspections of any purpose. It is a "
+                                "count, so common types rank high; the label gives the share of facilities ever "
+                                "cited for the type."),
+                        html.Dt("Permit status"),
+                        html.Dd(["Three views. ", html.B("Inspection outcome"), ": the placard given at the end of "
+                                 "the inspection. The placard follows from the violations found, so this association "
+                                 "is partly built in. ", html.B("Before enforcement"), ": routine inspections before "
+                                 "a facility's first Consumer Alert, Ordered To Close or Imminent Hazard closure "
+                                 "(at an inspection of any purpose), against all routine inspections of facilities "
+                                 "never given one. Permit denials and unpaid-fee or no-entry closures are "
+                                 "administrative and not counted. ", html.B("Current status"), ": the facility's "
+                                 "status code today. WPRDC documents 1 = active and 7 = out of business; the other "
+                                 "codes are undocumented."]),
+                        html.Dt("Nonprofit status"),
+                        html.Dd("The 2014 to 2025 files have no nonprofit field. WPRDC's 2025-present inspections "
+                                "file does, but its IDs do not match, so serving/fetch_nonprofit.py matches "
+                                "facilities on normalized name, street number, street, zip and opening date, and "
+                                "keeps only unambiguous matches. The flag is a 2025 snapshot applied to each "
+                                "facility's whole history."),
+                    ]),
+                    html.P(["A facility's inspections are not independent, so rate intervals treat facilities as "
+                            "clusters (ratio-estimator standard error over facility totals). Levels with fewer than "
+                            f"{data.Q1_MIN_FACILITIES} facilities get no interval. Nonprofits are mostly schools "
+                            "and care homes, and facilities now out of business were inspected in earlier years, so "
+                            "raw comparisons mix in facility type and time. Rate ratios are therefore ",
+                            html.B("Mantel–Haenszel"), " estimates within each facility group and year, with a 95% "
+                            f"interval from {data.BOOT_REPS:,} bootstrap resamples of facilities."]),
 
                     _h("rates", "Rates and smoothing"),
                     html.P(["The rate is ", html.B("violations per inspection"), ", so a neighborhood inspected more "
@@ -140,7 +182,8 @@ def layout(**_):
                         html.Li("FDR correction controls the share of false discoveries but costs power: with only "
                                 "15 areas, few area-level results can reach significance."),
                         html.Li("Single-year views leave many neighborhoods below the inspection minimum."),
-                        html.Li("Nonprofit status is approximated by fee-exempt facility categories."),
+                        html.Li("Nonprofit status is known only for facilities still operating in 2025 and is assumed "
+                                "unchanged since 2014."),
                         html.Li("Inspection frequency counts only facilities inspected in a given year, because the "
                                 "data has no reliable record of which facilities were open. Inspector practice may "
                                 "also differ by area: rates describe what was cited, not underlying risk."),

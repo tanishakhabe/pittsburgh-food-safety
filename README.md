@@ -74,6 +74,7 @@ Plan and design: [`docs/DASHBOARD_PLAN.md`](docs/DASHBOARD_PLAN.md).
 
 ```bash
 pip install -r requirements.txt
+python serving/fetch_nonprofit.py # optional: regenerates serving/facility_nonprofit.csv from WPRDC
 python serving/build_serving.py   # rebuilds the serving schema + map files (tell the group first)
 python -m dashboard.app           # http://127.0.0.1:8050   (DASH_DEBUG=1 for hot reload)
 ```
@@ -82,9 +83,10 @@ python -m dashboard.app           # http://127.0.0.1:8050   (DASH_DEBUG=1 for ho
 |---|---|
 | `serving/*.sql` | `staging` → `serving`: shared dims/facts (`00_`), then one mart file per research question |
 | `serving/category_groups.csv`, `serving/area_groups.csv` | Reviewed mappings: facility category → group (Q2), neighborhood → named area (Q3) |
+| `serving/facility_nonprofit.csv` | Nonprofit flag per legacy facility (Q1), matched from the WPRDC 2025-present file by `serving/fetch_nonprofit.py` |
 | `dashboard/db.py` | The only module that touches credentials; read-only sessions |
 | `dashboard/data.py` | Cached loaders + shared stats (smoothed rates, location quotients) |
-| `dashboard/pages/` | One file per page: `overview`, `q1_violations`, `q2_facility_types`, `q3_neighborhoods` |
+| `dashboard/pages/` | One file per page: `overview`, `q1_violations`, `q2_facility_types`, `q3_neighborhoods`, `methods` |
 
 The dashboard reads only the `serving` schema and only sends aggregates to the browser.
 
