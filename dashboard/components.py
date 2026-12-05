@@ -45,10 +45,13 @@ def kpi(label: str, value, note: str | None = None, id: str | None = None):
 
 
 def panel(title: str | None = None, sub=None, children=None, actions=None, className: str = "", **kw):
+    # Compare with None, not truthiness: Dash components define __len__, so an empty placeholder
+    # like html.Span(id="...") that a callback fills later is falsy and would be dropped.
     kids = []
-    if title or actions:
-        head = [html.Div([html.H2(title, className="panel-title") if title else None,
-                          html.P(sub, className="panel-sub") if sub else None], className="panel-heading")]
+    if title is not None or actions is not None:
+        head = [html.Div([html.H2(title, className="panel-title") if title is not None else None,
+                          html.P(sub, className="panel-sub") if sub is not None else None],
+                         className="panel-heading")]
         if actions is not None:
             head.append(html.Div(actions, className="panel-actions"))
         kids.append(html.Div(head, className="panel-head"))
