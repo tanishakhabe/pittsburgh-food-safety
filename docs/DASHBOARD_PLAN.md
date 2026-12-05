@@ -4,7 +4,8 @@ Status: **P0 foundation + Q3 complete** on branch `dashboard-foundation`: servin
 light/dark theme, Overview, the full Q3 explorer (rate / high-severity / violation-type / hot-spot map modes,
 search, profile, compare, funnel, inspection-frequency scatter, ranking, violation-type heatmap with share or
 per-inspection measure, Moran's I by violation type, FDR-corrected significance throughout, year playback,
-facility points colored by rate), and Q1/Q2 starter pages. Owners for Q3: Luke and Ryan.
+facility points colored by rate), Q1 starter page, and Q2 rate/category/severity dashboard. Rebuild the serving
+schema after updating Q2 SQL before running the dashboard. Owners for Q3: Luke and Ryan.
 
 Implementation notes that differ from the draft below:
 - Funnel limits and CIs use the **per-inspection dispersion index** (variance ÷ mean of violations per inspection,
@@ -168,13 +169,14 @@ Page sketch:
 
 ### 3.2 Q2: Facility categories
 
-Mart tables: `serving.q2_group_summary`, `serving.q2_group_category`.
+Mart tables: `serving.q2_group_summary`, `serving.q2_group_category`, `serving.q2_group_severity`.
 
-Page sketch:
-- Avg violations per inspection by `category_group`, with confidence intervals and sample size shown.
-- Heatmap: facility group × violation category (share of that group's violations, or location-quotient style "over-represented" score, reusing the Q3 method).
-- Drilldown: pick a group to see its top violations vs. all facilities.
-- **Prerequisite:** team agrees on `category_groups.csv` (≈70 raw categories → ~10 groups, e.g. Bar/Tavern, Full-service restaurant, Limited/quick service, Café & bakery, Grocery & convenience, Mobile & temporary, Institutional (school/hospital/care), Processor/warehouse, Other).
+Page:
+- Rate chart: routine violations per routine inspection by `category_group`. Show routine-inspection and routine-facility counts. Highest/lowest callouts use the same minimum of 200 routine inspections as the Overview; smaller groups may be shown for context but are not ranked.
+- 100% stacked bar: facility group × violation category, using each category's share of routine citations within its group. Show citation counts on hover. The dashboard displays the seven most frequent categories overall plus `Other`; the serving mart retains all categories.
+- 100% stacked bar: facility group × severity, using each severity's share of routine citations within its group. Keep `Unknown` as a separate segment and show citation counts on hover.
+- These are descriptive distributions; no confidence intervals or second-moment dispersion calculations are used.
+- **Prerequisite:** team agrees on `category_groups.csv` (≈70 raw categories → ~10 groups, e.g. Bar/Tavern, Full-service restaurant, Limited/quick service, Bakery, Grocery & convenience, Mobile & temporary, Institutional, Processor/warehouse, Other). The current source has no distinct café category.
 
 ### 3.3 Overview (landing) page
 

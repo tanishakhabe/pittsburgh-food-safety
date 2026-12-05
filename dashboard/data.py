@@ -20,6 +20,7 @@ ASSETS = Path(__file__).resolve().parent / "assets"
 MIN_INSPECTIONS = 30          # below this a unit is shown as "insufficient data"
 Z95, Z998 = 1.96, 3.09        # funnel-plot control limits
 FDR_ALPHA = 0.05              # Benjamini-Hochberg false discovery rate for every family of tests
+Q2_MIN_ROUTINE_INSPECTIONS = 200
 SEV_COLS = {"high": "v_high", "medium": "v_medium", "low": "v_low", "unknown": "v_unknown"}
 # How a violation type is measured in a unit. "share": its share of the unit's violations (the mix, which
 # does not depend on how often the unit is inspected). "rate": its citations per inspection.
@@ -80,6 +81,32 @@ def q2_group_summary() -> pd.DataFrame:
 
 
 @lru_cache(maxsize=1)
+def q2_group_category() -> pd.DataFrame:
+    return query("SELECT * FROM serving.q2_group_category")
+
+
+@lru_cache(maxsize=1)
+def q2_group_severity() -> pd.DataFrame:
+    return query("SELECT * FROM serving.q2_group_severity")
+
+
+def q2_group_rates() -> pd.DataFrame:
+    d = q2_group_summary().copy()
+    d["rate"] = np.nan
+    has_inspections = d.routine_inspections > 0
+    d.loc[has_inspections, "rate"] = (
+        d.loc[has_inspections, "routine_violations"] / d.loc[has_inspections, "routine_inspections"]
+    )
+    d["rank_eligible"] = d.routine_inspections >= Q2_MIN_ROUTINE_INSPECTIONS
+    return d
+
+
+def q2_ranked_group_rates() -> pd.DataFrame:
+    d = q2_group_rates()
+    return d.loc[d.rank_eligible & d.rate.notna()].sort_values("rate").reset_index(drop=True)
+
+
+@lru_cache(maxsize=1)
 def overview_kpis() -> dict:
     row = query("""
         SELECT (SELECT count(*) FROM serving.fact_inspection)                    AS inspections,
@@ -109,7 +136,8 @@ def category_groups() -> list[str]:
 
 def refresh():
     for fn in (neighborhoods, geojson, hood_year, hood_category_year, hood_facility_year, facilities,
-               q1_category_summary, q2_group_summary, overview_kpis, lisa_rates, lisa_category, category_moran):
+               q1_category_summary, q2_group_summary, q2_group_category, q2_group_severity,
+               overview_kpis, lisa_rates, lisa_category, category_moran):
         fn.cache_clear()
 
 

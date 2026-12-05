@@ -23,8 +23,14 @@ def layout(**_):
     try:
         k = data.overview_kpis()
         q1 = data.q1_category_summary().iloc[0]
-        q2 = data.q2_group_summary().assign(rate=lambda d: d.routine_violations / d.routine_inspections)
-        q2 = q2[q2.routine_inspections >= 200].sort_values("rate", ascending=False).iloc[0]
+        q2 = data.q2_ranked_group_rates()
+        if q2.empty:
+            q2_group = "No eligible group"
+            q2_note = f"No group has at least {data.Q2_MIN_ROUTINE_INSPECTIONS} routine inspections."
+        else:
+            q2_top = q2.iloc[-1]
+            q2_group = q2_top.category_group
+            q2_note = f"{q2_top.rate:.2f} violations per routine inspection"
         r, m = data.unit_rates("area", data.Filters.from_inputs(None, True, None, None))
         top_area = r[r.sufficient].sort_values("smoothed", ascending=False).iloc[0]
     except DataUnavailable as e:
@@ -51,8 +57,8 @@ def layout(**_):
                       "Most common violation", q1.violation_category, f"{int(q1.violations):,} citations",
                       "/q1", "Explore violations"),
             _question(2, "Facility types",
-                      "How do violations differ across facility categories, and which types average the most?",
-                      "Highest routine rate", q2.category_group, f"{q2.rate:.2f} violations per inspection",
+                      "How do routine violation rates and violation mixes differ across facility categories?",
+                      "Highest eligible routine rate", q2_group, q2_note,
                       "/q2", "Explore facility types"),
             _question(3, "Neighborhoods",
                       "How do violation rates differ across neighborhoods, and do violation types cluster "
