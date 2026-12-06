@@ -249,6 +249,33 @@ p.subq-answer b { color: var(--ink); font-weight: 600; }
 .fac-stats { border: 1px solid var(--grid); border-radius: 8px; box-shadow: none; margin: 4px 0 0; }
 .fac-stats > .stat { padding: 12px 16px; }
 .fac-stats .stat-value { font-size: 18px; }
+/* Q3 inline control label ("Restaurants", "Violation types as") */
+.filter-inline { display: inline-flex; align-items: center; gap: 10px; }
+/* Q3 collapsible detail panels (<details class="card panel more">) */
+details.more > summary { list-style: none; cursor: pointer; display: flex; flex-direction: column; gap: 3px;
+  padding-left: 22px; position: relative; }
+details.more > summary::-webkit-details-marker { display: none; }
+details.more > summary::before { content: ""; position: absolute; left: 2px; top: 5px; width: 7px; height: 7px;
+  border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(-45deg);
+  transition: transform 0.15s; }
+details.more[open] > summary::before { transform: rotate(45deg); top: 3px; }
+details.more[open] > summary { margin-bottom: 14px; }
+details.more .more-title { font-size: 15px; font-weight: 600; letter-spacing: -0.005em; }
+details.more .more-sub { color: var(--muted); font-size: 13px; line-height: 1.5; max-width: 760px; }
+details.more > summary:hover .more-title { text-decoration: underline; text-underline-offset: 3px; }
+/* Q3 profile: highest-violation restaurants, each opens its facility card */
+.fac-links { display: flex; flex-direction: column; border: 1px solid var(--grid); border-radius: 8px;
+  overflow: hidden; margin-top: 6px; }
+button.fac-link { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 12px; width: 100%;
+  padding: 8px 12px; cursor: pointer; border-top: 1px solid var(--grid); }
+button.fac-link:first-child { border-top: none; }
+button.fac-link:hover, button.fac-link:focus-visible { background: var(--wash); }
+.fac-link-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.fac-link-name { font-size: 13.5px; font-weight: 600; color: var(--ink); white-space: nowrap; overflow: hidden;
+  text-overflow: ellipsis; }
+.fac-link-meta { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fac-link-rate { flex: none; font-size: 12.5px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.fac-link-rate b { color: var(--ink); font-weight: 650; }
 
 /* ---------- Overview ---------- */
 .question-card { display: flex; flex-direction: column; }
@@ -304,3 +331,39 @@ p.subq-answer b { color: var(--ink); font-weight: 600; }
 }
 .dash-table-container .dash-spreadsheet-container .dash-spreadsheet-inner th { white-space: nowrap !important; }
 .dash-table-container .column-header--sort { color: var(--axis) !important; margin-right: 4px; }
+
+/* ---------- Q3 calmer layout ---------- */
+/* Collapsed filters: years stay visible, the rest open from "Filters" with a one-line summary */
+.filterbar-collapsed { align-items: center; }
+details.more-filters { flex: 1 1 100%; }
+details.more-filters > summary { list-style: none; cursor: pointer; display: inline-flex; align-items: baseline; gap: 10px;
+  color: var(--ink-2); font-size: 13px; }
+details.more-filters > summary::-webkit-details-marker { display: none; }
+.more-filters-label { font-weight: 600; color: var(--ink); padding: 4px 10px; border: 1px solid var(--grid);
+  border-radius: var(--radius-sm); background: var(--surface); }
+.more-filters-label::after { content: " \25BE"; color: var(--muted); }
+details.more-filters[open] .more-filters-label::after { content: " \25B4"; }
+details.more-filters > summary:hover .more-filters-label { background: var(--wash); }
+.more-filters-summary { color: var(--muted); }
+.more-filters-body { display: flex; flex-wrap: wrap; gap: 20px 28px; align-items: flex-end; margin-top: 14px;
+  padding-top: 14px; border-top: 1px solid var(--grid); }
+/* Map toolbar: one row */
+.mode-pick { flex: 0 0 210px; }
+.legend-swatches .note-item, .map-legend-note .note-item { display: inline-flex; align-items: center; }
+.map-legend-note .sw { display: inline-block; width: 11px; height: 11px; border-radius: 3px; margin-right: 6px; }
+.map-legend-note .sw-dot { border-radius: 50%; background: var(--hl); }
+/* Sub-question: answer first, figures, then "How we know" */
+.subq { margin: 44px 0 16px; }
+p.subq-headline { font-size: 17px; line-height: 1.5; margin: 8px 0 0; color: var(--ink); max-width: 820px; }
+p.subq-headline b { font-weight: 600; }
+.subq-figs { display: flex; flex-wrap: wrap; gap: 12px 40px; margin: 14px 0 4px; }
+.subq-figs:empty { display: none; }
+.fig-value { font-size: 26px; font-weight: 650; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.fig-label { color: var(--muted); font-size: 12.5px; max-width: 260px; line-height: 1.4; }
+details.how { margin-top: 10px; }
+details.how > summary { cursor: pointer; color: var(--accent-ink); font-size: 13px; font-weight: 600; width: max-content; }
+details.how > summary:hover { text-decoration: underline; text-underline-offset: 3px; }
+details.how p.subq-answer { font-size: 13.5px; margin-top: 8px; padding-left: 12px; border-left: 2px solid var(--grid); }
+/* Profile */
+.mini-stats.mini-stats-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.subhead[title] { cursor: help; }

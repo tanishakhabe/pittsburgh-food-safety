@@ -69,20 +69,36 @@ def fmt_int(x) -> str:
     return "–" if x is None or x != x else f"{int(x):,}"
 
 
-def filter_bar(prefix: str, extra=None):
+def filter_bar(prefix: str, extra=None, collapse: bool = False):
     """Global filter row. Component ids: {prefix}-years, -routine, -severity, -groups.
 
     Read them in a callback with data.Filters.from_inputs(years, routine, severity, groups).
     `extra` is an optional list of page-specific .filter elements appended to the row.
+    `collapse=True` keeps only the years visible; the other filters sit behind a "Filters" toggle whose
+    summary line is the element {prefix}-filter-summary (fill it from a callback).
     """
     lo, hi = data.year_bounds()
-    return html.Div(className="card filterbar", children=[
-        html.Div(className="filter filter-years", children=[
-            html.Label("Years", className="flabel"),
-            dcc.RangeSlider(id=f"{prefix}-years", min=lo, max=hi, step=1, value=[lo, hi],
-                            marks={y: {"label": f"'{str(y)[2:]}"} for y in range(lo, hi + 1)},
-                            allowCross=False, updatemode="mouseup"),
-        ]),
+    years = html.Div(className="filter filter-years", children=[
+        html.Label("Years", className="flabel"),
+        dcc.RangeSlider(id=f"{prefix}-years", min=lo, max=hi, step=1, value=[lo, hi],
+                        marks={y: {"label": f"'{str(y)[2:]}"} for y in range(lo, hi + 1)},
+                        allowCross=False, updatemode="mouseup"),
+    ])
+    rest = _other_filters(prefix, extra)
+    if collapse:
+        return html.Div(className="card filterbar filterbar-collapsed", children=[
+            years,
+            html.Details(className="more-filters", children=[
+                html.Summary([html.Span("Filters", className="more-filters-label"),
+                              html.Span(id=f"{prefix}-filter-summary", className="more-filters-summary")]),
+                html.Div(rest, className="more-filters-body"),
+            ]),
+        ])
+    return html.Div(className="card filterbar", children=[years, *rest])
+
+
+def _other_filters(prefix: str, extra=None) -> list:
+    return [
         html.Div(className="filter filter-switch", title="Complaint visits and re-inspections happen because "
                  "something is already wrong, so including them inflates rates.", children=[
             html.Label("Inspections", className="flabel"),
@@ -100,4 +116,4 @@ def filter_bar(prefix: str, extra=None):
                          options=data.category_groups()),
         ]),
         *(extra or []),
-    ])
+    ]
