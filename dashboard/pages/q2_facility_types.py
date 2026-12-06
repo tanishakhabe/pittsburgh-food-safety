@@ -23,8 +23,8 @@ def _rate_figure(d: pd.DataFrame) -> go.Figure:
         for group, eligible in zip(d.category_group, d.rank_eligible)
     ]
     d["rank_note"] = d.rank_eligible.map({
-        True: f"Included in rankings (at least {data.Q2_MIN_ROUTINE_INSPECTIONS} routine inspections)",
-        False: f"Below ranking minimum ({data.Q2_MIN_ROUTINE_INSPECTIONS} routine inspections)",
+        True: "Included in rankings",
+        False: "Not ranked: insufficient routine inspections",
     })
     customdata = d[["routine_inspections", "routine_facilities", "rank_note"]].to_numpy()
     colors = [theme.SERIES[0] if eligible else theme.NO_DATA for eligible in d.rank_eligible]
@@ -138,7 +138,7 @@ def _severity_mix_figure(d: pd.DataFrame) -> go.Figure:
 
 def _rate_extremes(ranked: pd.DataFrame) -> list:
     if ranked.empty:
-        note = f"No group has at least {data.Q2_MIN_ROUTINE_INSPECTIONS} routine inspections."
+        note = "No facility type has enough routine inspections to be ranked."
         return [
             stat("Highest eligible rate", "Not available", note),
             stat("Lowest eligible rate", "Not available", note),
@@ -155,6 +155,14 @@ def _rate_extremes(ranked: pd.DataFrame) -> list:
     return [card("Highest eligible rate", ranked.iloc[-1]), card("Lowest eligible rate", ranked.iloc[0])]
 
 
+def _subq(code: str, question: str, answer: str) -> html.Div:
+    return html.Div(className="subq", children=[
+        html.Div(code, className="eyebrow"),
+        html.H2(question, className="subq-title"),
+        html.P(answer, className="subq-answer"),
+    ])
+
+
 def layout(**_):
     return html.Div([
         page_header(
@@ -162,18 +170,41 @@ def layout(**_):
             "Violations by facility type",
             "Compare routine violation rates and the mix of violation types and severity across facility types.",
         ),
-        html.Div(id="q2-rate-extremes", className="card stat-strip"),
+        _subq(
+            "Q2a · Average routine rate",
+            "What is the average number of violations per routine inspection for each facility type?",
+            "The bars compare routine-violation rates; types excluded from rankings remain visible for context.",
+        ),
         panel(
             "Violations per routine inspection",
-            f"† Groups below {data.Q2_MIN_ROUTINE_INSPECTIONS} routine inspections are shown for context "
+            "Facility types without enough routine inspections are shown for context "
             "but excluded from highest/lowest rankings.",
             dcc.Graph(id="q2-groups", config=theme.GRAPH_CONFIG),
+        ),
+        _subq(
+            "Q2b · Highest and lowest rates",
+            "Which facility type has the highest average number of violations per routine inspection? "
+            "Which has the lowest?",
+            "Rankings include facility types with sufficient routine-inspection data.",
+        ),
+        html.Div(id="q2-rate-extremes", className="card stat-strip"),
+        _subq(
+            "Q2c · Violation Type distribution",
+            "What is the distribution of violation types per routine inspection for each facility type?",
+            "Stacked bars show each violation type's share of routine citations.",
         ),
         panel(
             "Violation-type distribution by facility type",
             "Each bar sums to 100%. Showing the seven most frequent violation types overall plus Other; "
             "hover for routine citation counts.",
             dcc.Graph(id="q2-category-mix", config=theme.GRAPH_CONFIG),
+        ),
+        _subq(
+            "Q2d · Violation Severity distribution",
+            "What is the distribution of the severity of violations per routine inspection for each facility "
+            "type?",
+            "Stacked bars show the share of routine citations by severity for each facility type; "
+            "Unknown is shown separately.",
         ),
         panel(
             "Severity distribution by facility type",

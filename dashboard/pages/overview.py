@@ -25,8 +25,8 @@ def layout(**_):
         q1 = data.q1_category_summary().iloc[0]
         q2 = data.q2_ranked_group_rates()
         if q2.empty:
-            q2_group = "No eligible group"
-            q2_note = f"No group has at least {data.Q2_MIN_ROUTINE_INSPECTIONS} routine inspections."
+            q2_group = "No rankable facility type"
+            q2_note = "No facility type has enough routine inspections to be ranked."
         else:
             q2_top = q2.iloc[-1]
             q2_group = q2_top.category_group
@@ -39,10 +39,10 @@ def layout(**_):
     return html.Div([
         page_header(
             f"Allegheny County · {k['first_date']:%b %Y} to {k['last_date']:%b %Y}",
-            "Where and why do Pittsburgh food facilities fail inspections?",
-            "Health Department inspection and violation records joined to City of Pittsburgh neighborhood "
-            "boundaries, to find recurring food safety problems and how they vary by violation type, facility "
-            "type and place."),
+            "Where and why do Pittsburgh's food facilities fail inspections?",
+            "We joined Health Department inspection and violation records to City of Pittsburgh neighborhood "
+            "boundaries to find recurring food safety problems and how they vary by violation type, facility "
+            "type and location."),
         stat_strip([
             stat("Inspections", fmt_int(k["inspections"])),
             stat("Violations cited", fmt_int(k["violations"])),

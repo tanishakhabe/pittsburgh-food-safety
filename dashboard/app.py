@@ -26,7 +26,7 @@ app = Dash(
 )
 server = app.server  # for gunicorn / hosting
 
-NAV = [("Overview", "/"), ("Violations", "/q1"), ("Facility types", "/q2"), ("Neighborhoods", "/q3"),
+NAV = [("Overview", "/"), ("Violations", "/q1"), ("Facility Types", "/q2"), ("Neighborhoods", "/q3"),
        ("Methods", "/methods")]
 
 app.layout = html.Div(className="shell", children=[
@@ -36,7 +36,7 @@ app.layout = html.Div(className="shell", children=[
             html.Span("PF", className="brand-mark", **{"aria-hidden": "true"}),
             html.Span(className="brand-text", children=[
                 html.Span("Pittsburgh Food Safety", className="brand-title"),
-                html.Span("Allegheny County inspections", className="brand-sub"),
+                html.Span("Allegheny County Inspections", className="brand-sub"),
             ]),
         ]),
         html.Nav(className="nav", children=[
@@ -53,7 +53,7 @@ app.layout = html.Div(className="shell", children=[
     html.Footer(className="footer", children=[
         html.Span(["Data: Allegheny County Health Department and City of Pittsburgh, via ",
                    html.A("WPRDC", href="https://data.wprdc.org", target="_blank", rel="noopener"), "."]),
-        html.Span(["Group 7 · Data Engineering · ", dcc.Link("Methods and definitions", href="/methods")]),
+        html.Span(["Group 7 · 95-815: Data Engineering"]),
     ]),
 ])
 
