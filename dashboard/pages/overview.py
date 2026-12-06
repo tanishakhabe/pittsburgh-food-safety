@@ -57,7 +57,7 @@ def layout(**_):
                       "Most common violation", q1.violation_category, f"{int(q1.violations):,} citations",
                       "/q1", "Explore violations"),
             _question(2, "Facility types",
-                      "How do routine violation rates and violation mixes differ across facility categories?",
+                      "How do routine violation rates and violation mixes differ across facility types?",
                       "Highest eligible routine rate", q2_group, q2_note,
                       "/q2", "Explore facility types"),
             _question(3, "Neighborhoods",

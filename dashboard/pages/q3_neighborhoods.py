@@ -81,7 +81,7 @@ def layout(**_):
             html.Div(
                 className="filter filter-switch",
                 title="Compare each place with the rate its own mix of facility types would have at city rates "
-                      "(same facility group, same year). Removes differences that come only from, say, having "
+                      "(same facility type, same year). Removes differences that come only from, say, having "
                       "more full-service restaurants.",
                 children=[html.Label("Facility mix", className="flabel"),
                           dcc.Checklist(id="q3-mix", className="switch", value=[],
@@ -108,7 +108,7 @@ def layout(**_):
                     html.Div(className="filter-inline", title=(
                         "Food facilities on the map. High violations: facilities with at least "
                         f"{HIGH_MIN_INSPECTIONS} inspections and {HIGH_RATIO:g}\u00d7 or more their facility "
-                        "group's violation rate. Hover a dot for its violations, click it for its history."),
+                        "type's violation rate. Hover a dot for its violations, click it for its history."),
                         children=dcc.RadioItems(id="q3-points", className="segmented", value="high", inline=True,
                                                 options=POINT_OPTIONS)),
                     html.Button(PLAY_LABEL, id="q3-play", className="btn btn-icon", n_clicks=0,
@@ -469,7 +469,7 @@ def _unit_points(level, f, unit) -> pd.DataFrame:
 
 
 def _high_violation(pts: pd.DataFrame) -> pd.DataFrame:
-    """Facilities with enough inspections and a rate well above their facility group's, worst first."""
+    """Facilities with enough inspections and a rate well above their facility type's, worst first."""
     ratio = pts.rate / pts.group_rate.replace(0, np.nan)
     keep = pts.inspections.ge(HIGH_MIN_INSPECTIONS) & ratio.ge(HIGH_RATIO)
     return pts[keep].assign(ratio=ratio[keep]).sort_values("ratio", ascending=False)
@@ -1451,7 +1451,7 @@ def _render(years, routine, severity, groups, mix, level, mode, category, hotvar
 def _filter_summary(_years, routine, severity, groups, mix, level):
     """What the collapsed filters are set to, so hidden settings are never a surprise."""
     sev = ", ".join(s.title() for s in severity) + " severity" if severity else "all severities"
-    grp = (groups[0] if len(groups) == 1 else f"{len(groups)} facility groups") if groups else "all facility types"
+    grp = (groups[0] if len(groups) == 1 else f"{len(groups)} facility types") if groups else "all facility types"
     parts = ["routine inspections" if routine else "all inspections", sev, grp,
              "areas" if level == "area" else "neighborhoods"]
     if mix:

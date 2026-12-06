@@ -57,7 +57,7 @@ Implementation notes that differ from the draft below:
 | Thin neighborhoods | e.g. Chartiers City, Bon Air, St. Clair: 0 inspections. Arlington Heights: 5 | Raw rates there are noise. Needs smoothing + a minimum-sample rule (§4.2). |
 | Nonprofit status | **No column in the 2014–2025 files.** The WPRDC 2025-present inspections file has `nonprofit` (Yes/No); `serving/fetch_nonprofit.py` matches it to legacy facilities by name, address and opening date (5,323 facilities, 855 nonprofit). Fee-exempt categories cover only 26 inspected facilities, too few to use | Q1d (§3.1). |
 | Permit status | `inspections.placard` (Inspected & Permitted, Permit denied, Consumer Alert, Ordered To Close, Closure/…) + `facilities.status_code`. WPRDC documents status 1 = active and 7 = out of business only: it is the facility's *current operational* status, not its permit status | Q1c (§3.1). |
-| Facility categories | ~70 raw values, with chain/non-chain, liquor/no-liquor variants and an encoding glitch (`Mobile � Tier I`) | Q2 needs a `category_group` mapping (bar, restaurant, café/bakery, grocery, mobile, institutional, …). |
+| Facility types | ~70 raw facility-category values, with chain/non-chain, liquor/no-liquor variants and an encoding glitch (`Mobile � Tier I`) | Q2 maps these to facility types (bar, restaurant, café/bakery, grocery, mobile, institutional, …) in `category_group`. |
 | Inspection purpose | Initial 69.6k, Reinspection 17.6k, COVID-19 ~10k, Complaint 5.3k, … | Complaint inspections and reinspections inflate violation counts. Rates should default to **routine inspections only** (§4.2). |
 | Polygon size | 24,718 vertices total | Simplify once for the browser (§2.3). |
 
@@ -95,7 +95,7 @@ pittsburgh-food-safety/
 │  ├─ 10_q1_violations.sql
 │  ├─ 20_q2_facility_types.sql
 │  ├─ 30_q3_neighborhoods.sql
-│  ├─ category_groups.csv          # Q2 facility-category mapping (reviewed by team)
+│  ├─ category_groups.csv          # Q2 facility-type mapping (reviewed by team)
 │  └─ build_serving.py             # runs the SQL in order + Python stats (EB rates, LISA) → serving.*
 ├─ dashboard/
 │  ├─ app.py                       # Dash app, page registry, layout shell
@@ -147,7 +147,7 @@ Built by `serving/build_serving.py`. It drops and rebuilds like the notebook doe
 
 - **Primary rate metric for every question:** *violations per inspection* (and per *routine* inspection). This normalizes for how often a place is inspected, which all three questions need.
 - **Secondary:** % of inspections with ≥1 high-severity violation, and repeat rate.
-- Global filters live in every page header, with the same component and the same semantics: **year range**, **severity**, **inspection purpose (routine only: on by default)**, **facility group**.
+- Global filters live in every page header, with the same component and the same semantics: **year range**, **severity**, **inspection purpose (routine only: on by default)**, **facility type**.
 
 ### 2.3 Map geometry
 
@@ -173,19 +173,19 @@ Page (one section per sub-question, each opening with an answer computed from th
   facilities cited at 2+ inspections (the teammate's measure, labelled with the share of facilities ever cited).
 - Q1c: rate by inspection outcome (placard); rate *before* a facility's first Consumer Alert or closure vs. never
   given one; rate by current status code (the teammate's measure, relabelled active / out of business).
-- Q1d: nonprofit vs. for-profit within each facility group, and the pooled → same group → same group-and-year
+- Q1d: nonprofit vs. for-profit within each facility type, and the pooled → same type → same type-and-year
   rate ratios.
-- Statistics: facility-clustered 95% CIs (ratio-estimator SE); Mantel–Haenszel rate ratios within facility group ×
+- Statistics: facility-clustered 95% CIs (ratio-estimator SE); Mantel–Haenszel rate ratios within facility type ×
   year with a 1,000-replicate facility bootstrap CI (`dashboard/data.py`, Q1 section).
 
-### 3.2 Q2: Facility categories
+### 3.2 Q2: Facility types
 
 Mart tables: `serving.q2_group_summary`, `serving.q2_group_category`, `serving.q2_group_severity`.
 
 Page:
 - Rate chart: routine violations per routine inspection by `category_group`. Show routine-inspection and routine-facility counts. Highest/lowest callouts use the same minimum of 200 routine inspections as the Overview; smaller groups may be shown for context but are not ranked.
-- 100% stacked bar: facility group × violation category, using each category's share of routine citations within its group. Show citation counts on hover. The dashboard displays the seven most frequent categories overall plus `Other`; the serving mart retains all categories.
-- 100% stacked bar: facility group × severity, using each severity's share of routine citations within its group. Keep `Unknown` as a separate segment and show citation counts on hover.
+- 100% stacked bar: facility type × violation category, using each category's share of routine citations within its type. Show citation counts on hover. The dashboard displays the seven most frequent categories overall plus `Other`; the serving mart retains all categories.
+- 100% stacked bar: facility type × severity, using each severity's share of routine citations within its type. Keep `Unknown` as a separate segment and show citation counts on hover.
 - These are descriptive distributions; no confidence intervals or second-moment dispersion calculations are used.
 - **Prerequisite:** team agrees on `category_groups.csv` (≈70 raw categories → ~10 groups, e.g. Bar/Tavern, Full-service restaurant, Limited/quick service, Bakery, Grocery & convenience, Mobile & temporary, Institutional, Processor/warehouse, Other). The current source has no distinct café category.
 
@@ -233,7 +233,7 @@ The page can then aggregate at neighborhood **or** area level with one toggle. T
 
 ```
 ┌───────────────────────────────────────────────────────────────────────────────┐
-│ Filters: [Years 2014–2025 ═══●═══]  [Severity ▾]  [Routine only ☑]  [Facility group ▾] │
+│ Filters: [Years 2014–2025 ═══●═══]  [Severity ▾]  [Routine only ☑]  [Facility type ▾] │
 ├───────────────────────────────────────────────────────────────────────────────┤
 │ KPIs: Neighborhoods w/ data · City rate · Highest (smoothed) · Lowest · Spread   │
 ├──────────────────────────────────────────────┬────────────────────────────────┤
@@ -270,9 +270,9 @@ The page can then aggregate at neighborhood **or** area level with one toggle. T
 | **Pin** (up to 3) | Compare strip appears. Pre-built quick pick: "Downtown vs. Oakland" |
 | Map mode **Hot spots** | LISA classes: red = High–High, blue = Low–Low, light = outliers, grey = not significant |
 | Year slider ▶ play | Animates the choropleth by year (precomputed per-year table, so it stays smooth) |
-| Restaurants control (High violations / All / Off) | Default **High violations**: facilities with 5+ inspections at 1.5×+ their facility group's rate, sized by how far above. Hover: inspections, rate vs. its facility-group average, top 3 violation types. Click (or pick it in the **restaurant search**, or in the profile's "Highest-violation restaurants" list): facility card (inspection history stacked by severity with enforcement markers, violation types cited). Read from the fact tables, so no extra serving table |
+| Restaurants control (High violations / All / Off) | Default **High violations**: facilities with 5+ inspections at 1.5×+ their facility type's rate, sized by how far above. Hover: inspections, rate vs. its facility-type average, top 3 violation types. Click (or pick it in the **restaurant search**, or in the profile's "Highest-violation restaurants" list): facility card (inspection history stacked by severity with enforcement markers, violation types cited). Read from the fact tables, so no extra serving table |
 | Layout | Answers first: each sub-question opens with a one-sentence answer and 2–3 key figures computed from the filters; the full statistical paragraph sits under a collapsed "How we know". Years stay visible, the other filters (and Neighborhoods/Areas) sit behind "Filters" with a summary line. One search box finds neighborhoods and restaurants. The map controls are one row; Plotly toolbars are hidden. Funnel and frequency scatter share one panel (tab); the full ranking and the violation-mix heatmap are collapsed `<details>` panels; the measure toggle sits with Q3b. No KPI strip: the profile shows the city rate once |
-| Facility mix switch | Rates become indirectly standardized (expected = inspections × city rate of the facility group and year); map, funnel, table, compare and hot spots follow |
+| Facility mix switch | Rates become indirectly standardized (expected = inspections × city rate of the facility type and year); map, funnel, table, compare and hot spots follow |
 | Filters | Recompute from `serving.q3_hood_year_*` tables (small: 90 hoods × 12 years × filters). Cached with `flask-caching` |
 
 Selection state lives in a `dcc.Store` so every component reacts to one source of truth.

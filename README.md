@@ -82,7 +82,7 @@ python -m dashboard.app           # http://127.0.0.1:8050   (DASH_DEBUG=1 for ho
 | Path | What |
 |---|---|
 | `serving/*.sql` | `staging` → `serving`: shared dims/facts (`00_`), then one mart file per research question |
-| `serving/category_groups.csv`, `serving/area_groups.csv` | Reviewed mappings: facility category → group (Q2), neighborhood → named area (Q3) |
+| `serving/category_groups.csv`, `serving/area_groups.csv` | Reviewed mappings: facility categories → facility types (Q2), neighborhood → named area (Q3) |
 | `serving/facility_nonprofit.csv` | Nonprofit flag per legacy facility (Q1), matched from the WPRDC 2025-present file by `serving/fetch_nonprofit.py` |
 | `dashboard/db.py` | The only module that touches credentials; read-only sessions |
 | `dashboard/data.py` | Cached loaders + shared stats (smoothed rates, location quotients) |

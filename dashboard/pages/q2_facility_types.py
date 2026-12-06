@@ -1,4 +1,4 @@
-"""Q2 - Facility categories."""
+"""Q2 - Facility types."""
 from __future__ import annotations
 
 import dash
@@ -94,7 +94,7 @@ def _category_mix_figure(d: pd.DataFrame) -> go.Figure:
     fig.update_layout(
         barmode="stack",
         height=560,
-        xaxis_title="Facility group",
+        xaxis_title="Facility type",
         yaxis=dict(title="Share of routine citations", tickformat=".0%", range=[0, 1]),
         xaxis=dict(categoryorder="array", categoryarray=groups),
         legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0),
@@ -128,7 +128,7 @@ def _severity_mix_figure(d: pd.DataFrame) -> go.Figure:
     fig.update_layout(
         barmode="stack",
         height=480,
-        xaxis_title="Facility group",
+        xaxis_title="Facility type",
         yaxis=dict(title="Share of routine citations", tickformat=".0%", range=[0, 1]),
         xaxis=dict(categoryorder="array", categoryarray=groups),
         legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0),
@@ -160,7 +160,7 @@ def layout(**_):
         page_header(
             "Research question 2",
             "Violations by facility type",
-            "Compare routine violation rates and the mix of violation types and severity across facility groups.",
+            "Compare routine violation rates and the mix of violation types and severity across facility types.",
         ),
         html.Div(id="q2-rate-extremes", className="card stat-strip"),
         panel(
@@ -170,18 +170,18 @@ def layout(**_):
             dcc.Graph(id="q2-groups", config=theme.GRAPH_CONFIG),
         ),
         panel(
-            "Violation-type distribution by facility group",
+            "Violation-type distribution by facility type",
             "Each bar sums to 100%. Showing the seven most frequent violation types overall plus Other; "
             "hover for routine citation counts.",
             dcc.Graph(id="q2-category-mix", config=theme.GRAPH_CONFIG),
         ),
         panel(
-            "Severity distribution by facility group",
+            "Severity distribution by facility type",
             "Each bar sums to 100% of routine citations; Unknown is shown separately.",
             dcc.Graph(id="q2-severity-mix", config=theme.GRAPH_CONFIG),
         ),
         html.P(
-            "Facility groups are defined in serving/category_groups.csv. "
+            "Facility types are defined in serving/category_groups.csv. "
             "The source has no separate café category.",
             className="data-note",
         ),

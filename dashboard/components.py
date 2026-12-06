@@ -4,7 +4,7 @@ Building blocks
   page_header(eyebrow, title, lede)   top of every page
   stat(label, value, note)            one number; put several in a .stat-strip card
   panel(title, sub, children, ...)    a card with a header row (title left, actions right)
-  filter_bar(prefix)                  shared filter row (years, routine, severity, facility group)
+  filter_bar(prefix)                  shared filter row (years, routine, severity, facility type)
 """
 from __future__ import annotations
 
@@ -111,8 +111,8 @@ def _other_filters(prefix: str, extra=None) -> list:
                          options=[{"label": s.title(), "value": s} for s in ("high", "medium", "low", "unknown")]),
         ]),
         html.Div(className="filter filter-wide", children=[
-            html.Label("Facility group", className="flabel"),
-            dcc.Dropdown(id=f"{prefix}-groups", multi=True, placeholder="All facility groups",
+            html.Label("Facility type", className="flabel"),
+            dcc.Dropdown(id=f"{prefix}-groups", multi=True, placeholder="All facility types",
                          options=data.category_groups()),
         ]),
         *(extra or []),

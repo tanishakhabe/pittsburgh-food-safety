@@ -186,8 +186,8 @@ def _nonprofit_adjust_figure(overall: pd.DataFrame, by_group_cmp: dict, cmp: dic
     se = np.hypot(o.se["Nonprofit"] / o.rate["Nonprofit"], o.se["For-profit"] / o.rate["For-profit"])
     rows = [("All facilities pooled", crude, crude * np.exp(-data.Z95 * se), crude * np.exp(data.Z95 * se),
              theme.WITHIN),
-            ("Same facility group", by_group_cmp["rr"], by_group_cmp["lo"], by_group_cmp["hi"], theme.WITHIN),
-            ("Same facility group and year", cmp["rr"], cmp["lo"], cmp["hi"], NONPROFIT)]
+            ("Same facility type", by_group_cmp["rr"], by_group_cmp["lo"], by_group_cmp["hi"], theme.WITHIN),
+            ("Same facility type and year", cmp["rr"], cmp["lo"], cmp["hi"], NONPROFIT)]
     fig = go.Figure()
     for label, rr, lo, hi, color in rows:
         fig.add_trace(go.Scatter(
@@ -260,14 +260,14 @@ def _answers() -> tuple[list, dict]:
                    "from what the inspector finds. The stronger evidence comes earlier: facilities later given a "
                    f"Consumer Alert or closure already averaged {later_rate:.1f} violations per routine inspection "
                    "before it, ", html.B(_ratio(enf)), " the rate of facilities never given one in the same "
-                   "facility group and year. Current operational status matters much less: facilities now out of "
+                   "facility type and year. Current operational status matters much less: facilities now out of "
                    f"business averaged {sr.rate[7]:.2f} against {sr.rate[1]:.2f} for active ones, ",
                    html.B(_ratio(st)), " after the same adjustment."],
         "nonprofit": [f"Yes, but less than the raw numbers suggest. Nonprofit facilities average "
                       f"{no.rate['Nonprofit']:.2f} violations per routine inspection against "
                       f"{no.rate['For-profit']:.2f} for for-profit ones. Much of that gap comes from what kind of "
                       "facility they are: most nonprofits are schools, childcare and care homes, which have low "
-                      "rates whoever runs them. Compared within the same facility group and year, nonprofits "
+                      "rates whoever runs them. Compared within the same facility type and year, nonprofits "
                       "have ", html.B(_ratio(npc)), " the for-profit rate."],
     }
     return kpis, a
@@ -320,11 +320,11 @@ def layout(**_):
         _subq("Q1d · Nonprofit status", "Are violations associated with nonprofit status?", a["nonprofit"]),
         html.Div(className="grid grid-2", children=[
             panel("Nonprofit and for-profit facilities of the same type",
-                  "Facility groups with both kinds. Hollow markers: fewer than "
+                  "Facility types with both kinds. Hollow markers: fewer than "
                   f"{data.Q1_MIN_FACILITIES} facilities, so no interval.", _graph("q1-np-groups", 400)),
             panel("Raw and like-for-like comparison",
                   "Nonprofit rate as a multiple of the for-profit rate, with 95% intervals. Comparing within the "
-                  "same facility group, then also the same year, closes much of the raw gap.", _graph("q1-np-adjust", 400)),
+                  "same facility type, then also the same year, closes much of the raw gap.", _graph("q1-np-adjust", 400)),
         ]),
         html.P(["Nonprofit status is not in the 2014 to 2025 files. It comes from WPRDC's 2025-present inspections "
                 "file, matched to these facilities by name, address and opening date, so it covers facilities "
