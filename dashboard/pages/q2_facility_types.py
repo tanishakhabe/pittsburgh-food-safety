@@ -211,8 +211,7 @@ def layout(**_):
             dcc.Graph(id="q2-severity-mix", config=theme.GRAPH_CONFIG),
         ),
         html.P(
-            "Facility types are defined in serving/category_groups.csv. "
-            "The source has no separate café category.",
+            "Facility types are grouped from the Health Department's raw categories. Details are on the Methods page.",
             className="data-note",
         ),
     ])

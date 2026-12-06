@@ -85,8 +85,9 @@ def layout(**_):
                 html.Li("We joined Health Department inspection and violation records (from January 2014 to July 2025) to "
                         "City of Pittsburgh neighborhood boundaries to find recurring food safety problems and how they vary by "
                         "violation type, facility type and location."),
-                html.Li("Built from the cleaned staging tables: test records removed, types and times fixed, keys "
-                        "enforced. Every quality check is logged in meta.dq_log."),
+                html.Li("Built from cleaned raw data with test entries removed, dates and numbers standardized, "
+                    "and duplicates or missing IDs caught. Every check is automatically recorded so we can "
+                    "verify data quality."),
                 html.Li("A violation is a row rated V. Rows rated N are excluded until their meaning is confirmed."),
                 html.Li("Neighborhood results cover facilities inside City of Pittsburgh boundaries only."),
                 html.Li("Nonprofit status comes from the 2025-present inspections file, matched to facilities by name "
