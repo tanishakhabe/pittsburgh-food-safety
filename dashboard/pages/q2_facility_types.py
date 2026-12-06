@@ -173,11 +173,11 @@ def layout(**_):
         _subq(
             "Q2a · Average routine rate",
             "What is the average number of violations per routine inspection for each facility type?",
-            "The bars compare routine-violation rates; types excluded from rankings remain visible for context.",
+            "Restaurants with liquor have about 5.61 violations per routine inspection. Mobile and temporary facilities have about 1.48 violations per routine inspection. ",
         ),
         panel(
             "Violations per routine inspection",
-            "Facility types without enough routine inspections are shown for context "
+            "Facility types without enough routine inspections are still shown for context "
             "but excluded from highest/lowest rankings.",
             dcc.Graph(id="q2-groups", config=theme.GRAPH_CONFIG),
         ),
@@ -185,16 +185,16 @@ def layout(**_):
             "Q2b · Highest and lowest rates",
             "Which facility type has the highest average number of violations per routine inspection? "
             "Which has the lowest?",
-            "Rankings include facility types with sufficient routine-inspection data.",
+            "The highest average violations rate is about 3.8 times the lowest violations rate.",
         ),
         html.Div(id="q2-rate-extremes", className="card stat-strip"),
         _subq(
             "Q2c · Violation Type distribution",
             "What is the distribution of violation types per routine inspection for each facility type?",
-            "Stacked bars show each violation type's share of routine citations.",
+            "The top seven violation types account for only about half of routine citations in most facility types.",
         ),
         panel(
-            "Violation-type distribution by facility type",
+            "Violation type distribution by facility type",
             "Each bar sums to 100%. Showing the seven most frequent violation types overall plus Other; "
             "hover for routine citation counts.",
             dcc.Graph(id="q2-category-mix", config=theme.GRAPH_CONFIG),
@@ -203,8 +203,7 @@ def layout(**_):
             "Q2d · Violation Severity distribution",
             "What is the distribution of the severity of violations per routine inspection for each facility "
             "type?",
-            "Stacked bars show the share of routine citations by severity for each facility type; "
-            "Unknown is shown separately.",
+            "Mobile and temporary facilities have a visibly larger share of medium and high severity violations than other facility types.",
         ),
         panel(
             "Severity distribution by facility type",

@@ -39,16 +39,30 @@ def layout(**_):
     return html.Div([
         page_header(
             f"Allegheny County · {k['first_date']:%b %Y} to {k['last_date']:%b %Y}",
-            "Where and why do Pittsburgh's food facilities fail inspections?",
-            "We joined Health Department inspection and violation records to City of Pittsburgh neighborhood "
-            "boundaries to find recurring food safety problems and how they vary by violation type, facility "
-            "type and location."),
-        stat_strip([
-            stat("Inspections", fmt_int(k["inspections"])),
-            stat("Violations cited", fmt_int(k["violations"])),
-            stat("Facilities", fmt_int(k["facilities"]), "county-wide"),
-            stat("Within city limits", fmt_int(k["city_facilities"]), f"{k['neighborhoods']} neighborhoods"),
-            stat("City violation rate", f"{m:.2f}", "per routine inspection"),
+            "Which food safety violations keep recurring in Pittsburgh, and where do they concentrate?",
+            "Raw food safety violation counts are misleading because busier facilities get inspected more and cited "
+            "more. This dashboard compares violations per routine inspection, accounts for how often each "
+            "facility is inspected, and tests which differences are statistically significant.",
+        ),
+        html.Div(className="kpi-sections", children=[
+            html.Section(className="kpi-section", children=[
+                html.Div("County-wide", className="eyebrow"),
+                stat_strip([
+                    stat("Facilities", fmt_int(k["facilities"])),
+                    stat("Inspections", fmt_int(k["inspections"])),
+                    stat("Violations cited", fmt_int(k["violations"])),
+                    stat("Violations per routine inspection", f"{k['routine_rate']:.2f}"),
+                ]),
+            ]),
+            html.Section(className="kpi-section", children=[
+                html.Div("Within Pittsburgh city limits", className="eyebrow"),
+                stat_strip([
+                    stat("Facilities", fmt_int(k["city_facilities"]), f"{k['neighborhoods']} neighborhoods"),
+                    stat("Inspections", fmt_int(k["city_inspections"])),
+                    stat("Violations cited", fmt_int(k["city_violations"])),
+                    stat("Violations per routine inspection", f"{m:.2f}"),
+                ]),
+            ]),
         ]),
         html.Div(className="grid grid-3", children=[
             _question(1, "Common and recurring violations",
@@ -68,8 +82,9 @@ def layout(**_):
         ]),
         panel("About the data", children=[
             html.Ul(className="notes", children=[
-                html.Li("WPRDC food facility inspections and violations (2014 to July 2025), geocoded facilities, "
-                        "and City of Pittsburgh neighborhood boundaries."),
+                html.Li("We joined Health Department inspection and violation records (from January 2014 to July 2025) to "
+                        "City of Pittsburgh neighborhood boundaries to find recurring food safety problems and how they vary by "
+                        "violation type, facility type and location."),
                 html.Li("Built from the cleaned staging tables: test records removed, types and times fixed, keys "
                         "enforced. Every quality check is logged in meta.dq_log."),
                 html.Li("A violation is a row rated V. Rows rated N are excluded until their meaning is confirmed."),

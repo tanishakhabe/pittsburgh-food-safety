@@ -130,7 +130,18 @@ def overview_kpis() -> dict:
         SELECT (SELECT count(*) FROM serving.fact_inspection)                    AS inspections,
                (SELECT count(*) FROM serving.fact_violation)                     AS violations,
                (SELECT count(*) FROM serving.dim_facility)                       AS facilities,
+               (SELECT count(*)
+                FROM serving.fact_inspection i
+                JOIN serving.dim_facility f USING (facility_id)
+                WHERE f.in_city)                                                 AS city_inspections,
+               (SELECT coalesce(sum(i.n_violations), 0)
+                FROM serving.fact_inspection i
+                JOIN serving.dim_facility f USING (facility_id)
+                WHERE f.in_city)                                                 AS city_violations,
                (SELECT count(*) FROM serving.dim_facility WHERE in_city)         AS city_facilities,
+               (SELECT coalesce(sum(n_violations)::float / nullif(count(*), 0), 0)
+                FROM serving.fact_inspection
+                WHERE purpose_group = 'Routine')                                 AS routine_rate,
                (SELECT count(*) FROM serving.dim_neighborhood)                   AS neighborhoods,
                (SELECT min(inspection_date) FROM serving.fact_inspection)        AS first_date,
                (SELECT max(inspection_date) FROM serving.fact_inspection)        AS last_date
