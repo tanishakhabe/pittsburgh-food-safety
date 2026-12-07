@@ -90,15 +90,16 @@ b, strong { font-weight: 600; color: var(--ink); }
 /* ---------- Page frame ---------- */
 .content { max-width: 1480px; margin: 0 auto; padding: 28px 32px 8px; }
 .page-header { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; margin-bottom: 20px; }
-.page-header-main { max-width: 860px; }
+.page-header-main { flex: 1; min-width: 0; }
 .eyebrow { color: var(--accent-ink); font-size: 12px; font-weight: 600; letter-spacing: 0.04em;
   text-transform: uppercase; margin-bottom: 6px; }
 .title-row { display: flex; align-items: center; gap: 10px; }
-h1.page-title { font-size: 26px; line-height: 1.2; font-weight: 650; letter-spacing: -0.02em; margin: 0; }
+h1.page-title { font-size: 26px; line-height: 1.2; font-weight: 650; letter-spacing: -0.02em; margin: 0; white-space: nowrap; }
 p.page-lede { color: var(--ink-2); font-size: 15px; margin: 8px 0 0; line-height: 1.55; }
 .page-header-aside { flex: none; color: var(--muted); font-size: 13px; }
 .badge { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 6px;
   background: var(--wash); color: var(--ink-2); font-size: 11.5px; font-weight: 600; letter-spacing: 0.02em; }
+@media (max-width: 900px) { h1.page-title { white-space: normal; } }
 
 .footer { max-width: 1480px; margin: 24px auto 0; padding: 20px 32px 32px; border-top: 1px solid var(--grid);
   display: flex; justify-content: space-between; gap: 24px; flex-wrap: wrap; color: var(--muted); font-size: 12.5px; }
