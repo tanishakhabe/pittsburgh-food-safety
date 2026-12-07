@@ -1,0 +1,66 @@
+category_code,category_label,category_group
+100,Caterer,Caterer & Banquet
+101,Transient Caterer,Caterer & Banquet
+102,Transient Retail Food Processor,Processor & Warehouse
+111,Supermarket,Grocery & Convenience
+112,Chain Supermarket,Grocery & Convenience
+113,Retail/Convenience Store,Grocery & Convenience
+114,Chain Retail/Convenience Store,Grocery & Convenience
+115,Packaged Food Only,Grocery & Convenience
+116,Chain Packaged Food Only,Grocery & Convenience
+117,Bakery,Bakery
+118,Chain Bakery,Bakery
+119,Mobile - Tier I (Unopened Pre-packaged Food Only),Mobile & Temporary
+120,Commissary,Processor & Warehouse
+121,Commissary Use,Processor & Warehouse
+123,Mobile - Tier II (Prepared Foods),Mobile & Temporary
+151,Warehouse,Processor & Warehouse
+152,Refrigerated Warehouse,Processor & Warehouse
+172,Food Processor,Processor & Warehouse
+201,Restaurant with Liquor,Restaurant (with liquor)
+202,Chain Restaurant with Liquor,Restaurant (with liquor)
+203,Banquet Hall,Caterer & Banquet
+211,Restaurant without Liquor,Restaurant (no liquor)
+212,Chain Restaurant without Liquor,Restaurant (no liquor)
+222,Temporary - Fee Exempt,Mobile & Temporary
+250,Social Club-Bar Only,Bar & Social Club
+302,Rooming House/Fee Exempt,Residential & Care
+303,Rooming House with Guest Food Service,Residential & Care
+304,Personal Care Boarding Home,Residential & Care
+305,Personal Care Boarding Home/Fee Exempt,Residential & Care
+306,Traditional Boarding Home,Residential & Care
+307,Traditional Boarding Home/Fee Exempt,Residential & Care
+308,Nursing Home,Residential & Care
+309,Nursing Home/Fee Exempt,Residential & Care
+313,Nursing Home/Personal Care Comb.,Residential & Care
+314,Nursing Home/Personal Care Comb./Fee Exempt,Residential & Care
+315,Nursing Home/Personal Care Snack Bar,Residential & Care
+316,Nursing Home/Personal Care Snack Bar/Fee Exempt,Residential & Care
+317,Hotels - Limited Menu Food Service,Other
+333,Temporary,Mobile & Temporary
+401,Adult Food Service,Residential & Care
+402,Adult Food Service,Residential & Care
+403,Child Food Service,Childcare & School
+404,Child Food Service/Fee Exempt,Childcare & School
+405,University Food Service,Institutional
+406,University Food Service/Fee Exempt,Institutional
+407,Religious Institution Kitchen,Community & Religious
+408,Firehall with Liquor,Community & Religious
+409,Firehall without Liquor,Community & Religious
+410,Community Service Facility,Community & Religious
+411,Hospital/Other Institution,Institutional
+412,Food Banks/Food Pantries,Community & Religious
+413,"Hospital, Gov, University (limited)",Institutional
+444,Seasonal,Mobile & Temporary
+555,Seasonal/Farmers Market,Mobile & Temporary
+651,School Full Service Kitchen,Childcare & School
+652,School Full Service Kitchen/Exempt,Childcare & School
+653,School Satellite Kitchen,Childcare & School
+654,School Satellite Kitchen/Exempt,Childcare & School
+655,School Headstart,Childcare & School
+656,School Snack Bar,Childcare & School
+657,School Snack Bar/Fee Exempt,Childcare & School
+707,Pool Snack Bar/No Liquor,Other
+708,Pool Snack Bar/With Liquor,Other
+711,Pool Snack Bar - Exempt,Other
+777,Seasonal/Pool Snack Bar,Other
