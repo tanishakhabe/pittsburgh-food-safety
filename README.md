@@ -42,7 +42,9 @@ Postgres schemas:
 - `serving`: analysis-ready tables (Milestone 3).
 - `meta`: `load_log` (every raw load), `dq_log` (every data-quality check and the action taken), and safe-cast helper functions.
 
-## Setup (once per person)
+## Run the dashboard locally
+
+You'll need Python 3 and a `.env` file with the team's database login. Ask a teammate for the values; don't commit the file.
 
 ```bash
 git clone https://github.com/tanishakhabe/pittsburgh-food-safety.git
@@ -50,41 +52,22 @@ cd pittsburgh-food-safety
 python3 -m venv .venv
 source .venv/bin/activate          # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
-cp .env.example .env               # then fill in the host, username and password
+cp .env.example .env               # then fill in the values from your team
+python -m dashboard.app            # open http://127.0.0.1:8050
 ```
 
-Open `food_safety_pipeline.ipynb` in VS Code or Jupyter, choose the `.venv` kernel, and **Run All**.
-
-## Re-running
-
-The notebook can be run any number of times:
-
-- `raw` tables are dropped and reloaded from the files, so you never get duplicate rows.
-- `staging` tables are dropped and rebuilt from `raw`, so cleaning is never applied twice.
-- MongoDB documents are upserted by id.
-- Only `meta.load_log` and `meta.dq_log` grow. Each run is tagged with a `run_id`.
-
-Because each run rebuilds shared tables, **post in the group chat before running it**, so two people don't run it at the same time.
-
-
-## Dashboard
-
-Plan and design: [`docs/DASHBOARD_PLAN.md`](docs/DASHBOARD_PLAN.md).
-
-```bash
-pip install -r requirements.txt
-python serving/fetch_nonprofit.py # optional: regenerates serving/facility_nonprofit.csv from WPRDC
-python serving/build_serving.py   # rebuilds the serving schema + map files (tell the group first)
-python -m dashboard.app           # http://127.0.0.1:8050   (DASH_DEBUG=1 for hot reload)
-```
-
-| Path | What |
+| Path | What it does |
 |---|---|
-| `serving/*.sql` | `staging` → `serving`: shared dims/facts (`00_`), then one mart file per research question |
-| `serving/category_groups.csv`, `serving/area_groups.csv` | Reviewed mappings: facility categories → facility types (Q2), neighborhood → named area (Q3) |
-| `serving/facility_nonprofit.csv` | Nonprofit flag per legacy facility (Q1), matched from the WPRDC 2025-present file by `serving/fetch_nonprofit.py` |
-| `dashboard/db.py` | The only module that touches credentials; read-only sessions |
-| `dashboard/data.py` | Cached loaders + shared stats (smoothed rates, location quotients) |
+| `serving/00_dims_facts.sql` | Builds the shared `serving` tables: facility and neighborhood dimensions, inspection and violation facts |
+| `serving/10_q1_violations.sql`, `20_q2_facility_types.sql`, `30_q3_neighborhoods.sql` | One mart file per research question |
+| `serving/build_serving.py` | Runs the SQL files in order and rebuilds the `serving` schema |
+| `serving/category_groups.csv` | Reviewed mapping from raw facility categories to facility types (Q2) |
+| `serving/area_groups.csv` | Reviewed mapping from neighborhoods to named areas, such as Downtown and Oakland (Q3) |
+| `serving/facility_nonprofit.csv` | Nonprofit flag for each facility, matched by `serving/fetch_nonprofit.py` from the WPRDC 2025-present file (Q1) |
+| `dashboard/db.py` | The only module that reads credentials; opens read-only sessions |
+| `dashboard/data.py` | Cached data loaders and the statistics shared across pages (smoothed rates, Moran's I, multiple-testing correction) |
+| `dashboard/components.py`, `dashboard/theme.py` | Shared layout components and the chart theme, including dark mode |
 | `dashboard/pages/` | One file per page: `overview`, `q1_violations`, `q2_facility_types`, `q3_neighborhoods`, `methods` |
+| `dashboard/assets/` | Stylesheet and neighborhood boundary files used by the map |
 
-The dashboard reads only the `serving` schema and only sends aggregates to the browser.
+The dashboard reads only the `serving` schema and sends only aggregated results to the browser.
