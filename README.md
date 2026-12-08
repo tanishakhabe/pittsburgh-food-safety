@@ -7,6 +7,17 @@ We built an end-to-end pipeline for Allegheny County restaurant inspection data,
 
 **[Watch the dashboard walkthrough here](https://drive.google.com/file/d/14KHxyaRkhL-uNwCPeMDoTQEpcBTEi0rp/view?usp=sharing)**
 
+## Research Questions
+1. Which violations are cited most often, and which keep coming back at the same facility?
+2. How do the type and severity of violations differ across facility types (restaurants, bars, etc.)?
+3. How do violation rates and violation types differ across Pittsburgh neighborhoods?
+
+
+## Findings
+1. Cleaning and temperature control are the violations that matter the most and keep coming back.
+2. Full-service restaurants (with a liquor license) are cited far more often than any other kind of facility.
+3. Neighborhood violations-per-routine-inspection rates really differ, but high-violation areas don't cluster together. The type of violation does.
+
 **The whole ingestion and staging pipeline is in one notebook:
 [`food_safety_pipeline.ipynb`](food_safety_pipeline.ipynb).**
 
