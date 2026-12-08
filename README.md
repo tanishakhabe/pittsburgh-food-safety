@@ -1,8 +1,13 @@
 # pittsburgh-food-safety
-Data Engineering Project Group 7 (95-815, Fall 2026)
+95-815: Data Engineering Project, Group 7
 
-End-to-end pipeline for Allegheny County restaurant inspection data, linked to
-City of Pittsburgh neighborhoods. **The whole pipeline is in one notebook:
+**Which food safety violations keep recurring in Pittsburgh, and where do they concentrate?**
+
+We built an end-to-end pipeline for Allegheny County restaurant inspection data, linked to City of Pittsburgh neighborhoods. Raw food safety violation counts are misleading because busier facilities get inspected more and cited more. This dashboard compares violations per routine inspection, accounts for how often each facility is inspected, and tests which differences are statistically significant.
+
+**[Watch the dashboard walkthrough here](https://drive.google.com/file/d/14KHxyaRkhL-uNwCPeMDoTQEpcBTEi0rp/view?usp=sharing)**
+
+**The whole ingestion and staging pipeline is in one notebook:
 [`food_safety_pipeline.ipynb`](food_safety_pipeline.ipynb).**
 
 ## Data sources
@@ -61,12 +66,6 @@ The notebook can be run any number of times:
 
 Because each run rebuilds shared tables, **post in the group chat before running it**, so two people don't run it at the same time.
 
-## Working together
-
-1. `git pull` before you start.
-2. Work on a branch, e.g. `git checkout -b clean-violations`.
-3. Notebooks merge badly. Agree who is editing which section, and **clear all outputs before committing** (VS Code: "Clear All Outputs") unless you're committing a final run on purpose.
-4. Push and open a pull request.
 
 ## Dashboard
 
@@ -89,8 +88,3 @@ python -m dashboard.app           # http://127.0.0.1:8050   (DASH_DEBUG=1 for ho
 | `dashboard/pages/` | One file per page: `overview`, `q1_violations`, `q2_facility_types`, `q3_neighborhoods`, `methods` |
 
 The dashboard reads only the `serving` schema and only sends aggregates to the browser.
-
-## Known source quirks
-
-- WPRDC CSV dumps end the header line with CRLF but data rows with LF. The loader reads the header itself so `COPY` doesn't reject the file.
-- Violations data ends 31 Jul 2025. The WPRDC [2025–present inspections](https://data.wprdc.org/dataset/allegheny-county-restaurant-food-facility-inspection-violations/resource/1c9cf8d8-f3db-4364-b925-d7078c2fb02f) file starts Aug 2025, has no violations and uses new IDs that don't match the legacy facility IDs, so it is not used.
