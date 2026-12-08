@@ -5,7 +5,7 @@
 
 We built an end-to-end pipeline for Allegheny County restaurant inspection data, linked to City of Pittsburgh neighborhoods. Raw food safety violation counts are misleading because busier facilities get inspected more and cited more. This dashboard compares violations per routine inspection, accounts for how often each facility is inspected, and tests which differences are statistically significant.
 
-**[Watch the dashboard walkthrough here](https://drive.google.com/file/d/14KHxyaRkhL-uNwCPeMDoTQEpcBTEi0rp/view?usp=sharing)**
+**[Watch the dashboard walkthrough here.](https://drive.google.com/file/d/14KHxyaRkhL-uNwCPeMDoTQEpcBTEi0rp/view?usp=sharing)**
 
 ## Research Questions
 1. Which violations are cited most often, and which keep coming back at the same facility?
